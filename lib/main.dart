@@ -121,6 +121,7 @@ Future<void> appRunner(List<String> args) async {
   HttpOverrides.global = NcHttpOverrides();
   runApp(SentryWidget(child: TranslationProvider(child: const App())));
   startSyncAfterLoaded();
+  DriveSyncer.instance.start();
   setupBackgroundSync();
 }
 
@@ -143,7 +144,6 @@ void startSyncAfterLoaded() async {
   // start syncing
   syncer.downloader.refresh();
   syncer.uploader.refresh();
-  DriveSyncer.instance.start();
 }
 
 void setLocale() {

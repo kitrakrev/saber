@@ -42,7 +42,13 @@ class DriveSyncer {
   var _syncAgain = false;
 
   /// Starts syncing automatically.
-  void start() {
+  /// This doesn't depend on whether the user is logged in to Nextcloud.
+  Future<void> start() async {
+    await Future.wait([
+      stows.driveSyncEnabled.waitUntilRead(),
+      stows.driveSyncIndex.waitUntilRead(),
+      stows.noteViewStates.waitUntilRead(),
+    ]);
     FileManager.fileWriteStream.stream.listen((_) {
       if (!isSyncing.value) scheduleSync();
     });

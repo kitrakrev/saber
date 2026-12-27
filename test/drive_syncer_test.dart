@@ -101,6 +101,14 @@ void main() {
     expect(store.read('/a.sbn2.0'), 'image');
   });
 
+  test('syncs automatically after a note is saved', () async {
+    await syncer.start();
+    await Future.delayed(const Duration(seconds: 2)); // the sync at startup
+    await write('/a.sbn2', 'v1');
+    await Future.delayed(const Duration(seconds: 11));
+    expect(store.read('/a.sbn2'), 'v1');
+  });
+
   test('downloads new and changed notes', () async {
     store.put('/folder/b.sbn2', 'v1');
     await sync();
