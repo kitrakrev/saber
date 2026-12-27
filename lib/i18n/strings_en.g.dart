@@ -321,6 +321,9 @@ class Translations$editor$en {
 	/// en: 'Pages'
 	String get pages => 'Pages';
 
+	/// en: 'Two-page view'
+	String get twoPageView => 'Two-page view';
+
 	/// en: 'Untitled'
 	String get untitled => 'Untitled';
 

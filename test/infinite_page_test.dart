@@ -49,9 +49,14 @@ void main() {
           transform: transform,
           pages: pages,
           screenWidth: 800,
+          twoPages: false,
         ).toJson(),
       );
-      final restored = state.toTransform(pages: pages, screenWidth: 800);
+      final restored = state.toTransform(
+        pages: pages,
+        screenWidth: 800,
+        twoPages: false,
+      );
       expect(restored.approxScale, closeTo(1.5, 1e-6));
       expect(restored.getTranslation().x, closeTo(-120, 1e-6));
       expect(restored.getTranslation().y, closeTo(-2500, 1e-6));

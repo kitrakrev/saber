@@ -5,6 +5,7 @@ import 'package:saber/components/canvas/canvas_preview.dart';
 import 'package:saber/components/theming/adaptive_icon.dart';
 import 'package:saber/components/theming/saber_theme.dart';
 import 'package:saber/data/editor/editor_core_info.dart';
+import 'package:saber/data/prefs.dart';
 import 'package:saber/i18n/strings.g.dart';
 
 class EditorPageManager extends StatefulWidget {
@@ -40,6 +41,7 @@ class _EditorPageManagerState extends State<EditorPageManager> {
     pageIndex: pageIndex,
     pages: widget.coreInfo.pages,
     screenWidth: MediaQuery.sizeOf(context).width,
+    twoPages: stows.editorTwoPageView.value,
     transformationController: widget.transformationController,
   );
 

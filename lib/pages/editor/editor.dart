@@ -327,11 +327,13 @@ class EditorState extends State<Editor> {
         pageIndex: coreInfo.pages.length - 1,
         pages: coreInfo.pages,
         screenWidth: MediaQuery.sizeOf(context).width,
+        twoPages: stows.editorTwoPageView.value,
       );
       final bottomOfLastPage = -CanvasGestureDetector.getTopOfPage(
         pageIndex: coreInfo.pages.length,
         pages: coreInfo.pages,
         screenWidth: MediaQuery.sizeOf(context).width,
+        twoPages: stows.editorTwoPageView.value,
       );
 
       if (scrollY < bottomOfLastPage) {
@@ -567,6 +569,7 @@ class EditorState extends State<Editor> {
   static const changePageThreshold = 50.0;
 
   void onDrawStart(ScaleStartDetails details) {
+    _lastDrawnPageIndex = dragPageIndex;
     final page = coreInfo.pages[dragPageIndex!];
     final position = page.renderBox!.globalToLocal(details.focalPoint);
     history.canRedo = false;
@@ -633,7 +636,31 @@ class EditorState extends State<Editor> {
       removeExcessPages();
     } else if (currentTool is Select) {
       final select = currentTool as Select;
-      if (select.doneSelecting) {
+      if (select.doneSelecting && stows.editorTwoPageView.value) {
+        // The selection can be dragged to any page that's on screen
+        final newPageIndex = onWhichPageIsFocalPoint(details.focalPoint);
+        final pageOffset = newPageIndex == null
+            ? 0
+            : newPageIndex - select.selectResult.pageIndex;
+        if (pageOffset != 0) {
+          position = coreInfo.pages[newPageIndex!].renderBox!.globalToLocal(
+            details.focalPoint,
+          );
+          offset = position - previousPosition;
+        }
+        for (final stroke in select.selectResult.strokes) {
+          stroke.shift(offset);
+        }
+        for (final image in select.selectResult.images) {
+          image.dstRect = image.dstRect.shift(offset);
+        }
+        select.selectResult.path = select.selectResult.path.shift(offset);
+        if (pageOffset != 0) {
+          selectionOffsetPage(select, pageOffset);
+          dragPageIndex = newPageIndex;
+          coreInfo.pages[newPageIndex!].redrawStrokes();
+        }
+      } else if (select.doneSelecting) {
         // Between -1 and 1
         int pageOffset = 0;
         final visibleRect = page.visibleRect;
@@ -1474,6 +1501,7 @@ class EditorState extends State<Editor> {
       redo: redo,
       pages: coreInfo.pages,
       initialPageIndex: coreInfo.initialPageIndex,
+      twoPages: stows.editorTwoPageView.value,
       pageBuilder: pageBuilder,
       isTextEditing: () => currentTool == Tool.textEditing,
       placeholderPageBuilder: (BuildContext context, int pageIndex) {
@@ -1778,9 +1806,27 @@ class EditorState extends State<Editor> {
                           pageIndex: currentPageIndex + 1,
                           pages: coreInfo.pages,
                           screenWidth: MediaQuery.sizeOf(context).width,
+                          twoPages: stows.editorTwoPageView.value,
                           transformationController: _transformationController,
                         );
                       }),
+                    ),
+                  // There isn't enough space for two pages on a phone
+                  if (stows.editorTwoPageView.value ||
+                      MediaQuery.sizeOf(context).width >= 600)
+                    IconButton(
+                      icon: const AdaptiveIcon(
+                        icon: Icons.menu_book_outlined,
+                        cupertinoIcon: CupertinoIcons.book,
+                      ),
+                      selectedIcon: AdaptiveIcon(
+                        icon: Icons.menu_book,
+                        cupertinoIcon: CupertinoIcons.book_fill,
+                        color: colorScheme.primary,
+                      ),
+                      isSelected: stows.editorTwoPageView.value,
+                      tooltip: t.editor.twoPageView,
+                      onPressed: toggleTwoPageView,
                     ),
                   IconButton(
                     icon: const AdaptiveIcon(
@@ -2091,17 +2137,44 @@ class EditorState extends State<Editor> {
 
   late int _lastCurrentPageIndex = coreInfo.initialPageIndex ?? 0;
 
+  /// In two-page view, this decides which page in the row is the current one.
+  int? _lastDrawnPageIndex;
+
+  /// Switches between one and two pages per row, staying on the same page.
+  void toggleTwoPageView() {
+    final pageIndex = currentPageIndex;
+    // Positions from the other layout don't apply anymore
+    CanvasTransformCache.clear();
+    setState(() {
+      stows.editorTwoPageView.value = !stows.editorTwoPageView.value;
+      CanvasGestureDetector.scrollToPage(
+        pageIndex: pageIndex,
+        pages: coreInfo.pages,
+        screenWidth: MediaQuery.sizeOf(context).width,
+        twoPages: stows.editorTwoPageView.value,
+        transformationController: _transformationController,
+      );
+    });
+  }
+
   /// The index of the page that is currently centered on screen.
   int get currentPageIndex {
     if (!mounted) return _lastCurrentPageIndex;
 
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    return _lastCurrentPageIndex = getPageIndexFromScrollPosition(
+    final twoPages = stows.editorTwoPageView.value;
+    int pageIndex = getPageIndexFromScrollPosition(
       scrollY: -scrollY,
       screenWidth: screenWidth,
       pages: coreInfo.pages,
+      twoPages: twoPages,
     );
+    if (twoPages &&
+        _lastDrawnPageIndex == pageIndex + 1 &&
+        pageIndex + 1 < coreInfo.pages.length)
+      pageIndex++;
+    return _lastCurrentPageIndex = pageIndex;
   }
 
   @visibleForTesting
@@ -2109,21 +2182,13 @@ class EditorState extends State<Editor> {
     required double scrollY,
     required double screenWidth,
     required List<EditorPage> pages,
-  }) {
-    for (int pageIndex = 0; pageIndex < pages.length; pageIndex++) {
-      final bottomOfPage = CanvasGestureDetector.getTopOfPage(
-        pageIndex: pageIndex + 1, // top of next page
-        pages: pages,
-        screenWidth: screenWidth,
-      );
-
-      if (scrollY < bottomOfPage) {
-        return pageIndex;
-      }
-    }
-    // below the last page
-    return pages.length - 1;
-  }
+    bool twoPages = false,
+  }) => CanvasGestureDetector.getPageIndex(
+    scrollY: scrollY,
+    pages: pages,
+    screenWidth: screenWidth,
+    twoPages: twoPages,
+  );
 
   @override
   void dispose() {

@@ -34,6 +34,7 @@ class CanvasGestureDetector extends StatefulWidget {
     required this.redo,
     required this.pages,
     required this.initialPageIndex,
+    required this.twoPages,
     required this.pageBuilder,
     required this.placeholderPageBuilder,
     required this.isTextEditing,
@@ -62,6 +63,9 @@ class CanvasGestureDetector extends StatefulWidget {
 
   final List<EditorPage> pages;
   final int? initialPageIndex;
+
+  /// Whether pages are shown in pairs, like an open book.
+  final bool twoPages;
   final Widget Function(BuildContext context, int pageIndex) pageBuilder;
   final Widget Function(BuildContext context, int pageIndex)
   placeholderPageBuilder;
@@ -76,39 +80,90 @@ class CanvasGestureDetector extends StatefulWidget {
   static const kMinScale = 0.3;
   static const kMaxScale = 10.0;
 
+  /// How wide [page] is on screen before zooming.
+  static double getFittedPageWidth({
+    required EditorPage page,
+    required double screenWidth,
+    required bool twoPages,
+  }) => min(
+    page.size.width,
+    twoPages ? (screenWidth - Editor.gapBetweenPages) / 2 : screenWidth,
+  );
+
+  /// How tall the row starting at [firstPageIndex] is on screen before zooming.
+  static double getRowHeight({
+    required int firstPageIndex,
+    required List<EditorPage> pages,
+    required double screenWidth,
+    required bool twoPages,
+  }) {
+    double height = 0;
+    final end = min(firstPageIndex + (twoPages ? 2 : 1), pages.length);
+    for (int i = firstPageIndex; i < end; i++) {
+      final pageSize = pages[i].size;
+      final fittedWidth = getFittedPageWidth(
+        page: pages[i],
+        screenWidth: screenWidth,
+        twoPages: twoPages,
+      );
+      height = max(height, pageSize.height * (fittedWidth / pageSize.width));
+    }
+    return height;
+  }
+
+  /// If [twoPages] is true, both pages in a row have the same top.
   static double getTopOfPage({
     required int pageIndex,
     required List<EditorPage> pages,
     required double screenWidth,
+    required bool twoPages,
   }) {
     if (pageIndex <= 0) return 0;
 
+    final pagesPerRow = twoPages ? 2 : 1;
+    // An index past the last page means the bottom of the whole note
+    final end = pageIndex >= pages.length
+        ? pages.length
+        : pageIndex - pageIndex % pagesPerRow;
+
     double top = 0;
-
-    for (int i = 0; i < pageIndex && i < pages.length; i++) {
-      final pageSize = pages[i].size;
-
-      /// Since we use a FittedBox, the actual width of the page
-      /// is the minimum of the page width and the screen width.
-      final pageWidthFitted = min(pageSize.width, screenWidth);
-
-      top += 16;
-      top += pageSize.height * (pageWidthFitted / pageSize.width);
+    for (int i = 0; i < end; i += pagesPerRow) {
+      top += Editor.gapBetweenPages;
+      top += getRowHeight(
+        firstPageIndex: i,
+        pages: pages,
+        screenWidth: screenWidth,
+        twoPages: twoPages,
+      );
     }
-
     return top;
   }
+
+  /// The top of the row after [pageIndex].
+  static double getBottomOfPage({
+    required int pageIndex,
+    required List<EditorPage> pages,
+    required double screenWidth,
+    required bool twoPages,
+  }) => getTopOfPage(
+    pageIndex: twoPages ? pageIndex - pageIndex % 2 + 2 : pageIndex + 1,
+    pages: pages,
+    screenWidth: screenWidth,
+    twoPages: twoPages,
+  );
 
   static void scrollToPage({
     required int pageIndex,
     required List<EditorPage> pages,
     required double screenWidth,
+    required bool twoPages,
     required TransformationController transformationController,
   }) {
     final topOfPage = -CanvasGestureDetector.getTopOfPage(
       pageIndex: pageIndex,
       pages: pages,
       screenWidth: screenWidth,
+      twoPages: twoPages,
     );
     transformationController.value = Matrix4.translationValues(
       0,
@@ -118,29 +173,30 @@ class CanvasGestureDetector extends StatefulWidget {
     );
   }
 
+  /// The page at [scrollY]. If [twoPages] is true, this is the left page.
   static int getPageIndex({
     required double scrollY,
     required List<EditorPage> pages,
     required double screenWidth,
+    required bool twoPages,
   }) {
-    if (scrollY <= 0) return 0;
+    if (scrollY <= 0 || pages.isEmpty) return 0;
 
+    final pagesPerRow = twoPages ? 2 : 1;
     double top = 0;
-
-    for (int i = 0; i < pages.length; i++) {
-      final pageSize = pages[i].size;
-
-      /// Since we use a FittedBox, the actual width of the page
-      /// is the minimum of the page width and the screen width.
-      final pageWidthFitted = min(pageSize.width, screenWidth);
-
-      top += 16;
-      top += pageSize.height * (pageWidthFitted / pageSize.width);
-
+    for (int i = 0; i < pages.length; i += pagesPerRow) {
+      top += Editor.gapBetweenPages;
+      top += getRowHeight(
+        firstPageIndex: i,
+        pages: pages,
+        screenWidth: screenWidth,
+        twoPages: twoPages,
+      );
       if (top > scrollY) return i;
     }
 
-    return pages.length - 1;
+    final lastPageIndex = pages.length - 1;
+    return lastPageIndex - lastPageIndex % pagesPerRow;
   }
 }
 
@@ -342,6 +398,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
       final transform = viewState.toTransform(
         pages: widget.pages,
         screenWidth: MediaQuery.sizeOf(context).width,
+        twoPages: widget.twoPages,
       );
       widget._transformationController.value = transform;
       if (zoomLockedValue != null) zoomLockedValue = transform.approxScale;
@@ -351,6 +408,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
         pageIndex: widget.initialPageIndex!,
         pages: widget.pages,
         screenWidth: MediaQuery.sizeOf(context).width,
+        twoPages: widget.twoPages,
         transformationController: widget._transformationController,
       );
     }
@@ -380,7 +438,12 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
 
     // because of FittedBox
     final fit =
-        min(page.size.width, containerBounds.maxWidth) / page.size.width;
+        CanvasGestureDetector.getFittedPageWidth(
+          page: page,
+          screenWidth: containerBounds.maxWidth,
+          twoPages: widget.twoPages,
+        ) /
+        page.size.width;
     final leftover = -page.scrollBy(-sceneDeltaY / fit) * fit;
     _saveViewStateAfterDelay();
     return leftover;
@@ -409,6 +472,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
       transform: widget._transformationController.value,
       pages: widget.pages,
       screenWidth: _screenWidth,
+      twoPages: widget.twoPages,
     ).save(widget.filePath);
   }
 
@@ -597,6 +661,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
                       placeholderPageBuilder: widget.placeholderPageBuilder,
                       boundingBox: _axisAlignedBoundingBox(viewport),
                       containerWidth: containerBounds.maxWidth,
+                      twoPages: widget.twoPages,
                     );
                   },
                 );
@@ -672,6 +737,7 @@ class _PagesBuilder extends StatelessWidget {
     required this.placeholderPageBuilder,
     required this.boundingBox,
     required this.containerWidth,
+    required this.twoPages,
   });
 
   final List<EditorPage> pages;
@@ -680,47 +746,66 @@ class _PagesBuilder extends StatelessWidget {
   placeholderPageBuilder;
   final Rect boundingBox;
   final double containerWidth;
+  final bool twoPages;
 
   @override
   Widget build(BuildContext context) {
-    final List<Widget> children = [
-      const SizedBox.square(dimension: Editor.gapBetweenPages),
-      const SizedBox.square(dimension: Editor.gapBetweenPages),
-    ];
+    const gap = SizedBox.square(dimension: Editor.gapBetweenPages);
+    final pagesPerRow = twoPages ? 2 : 1;
+    final children = <Widget>[gap, gap];
 
-    double topOfPage = Editor.gapBetweenPages * 2;
-    for (int pageIndex = 0; pageIndex < pages.length; pageIndex++) {
-      final page = pages[pageIndex];
-      final pageWidth = min(
-        page.size.width,
-        containerWidth,
-      ); // because of FittedBox
-      final pageHeight = pageWidth / page.size.width * page.size.height;
-      final bottomOfPage = topOfPage + pageHeight;
-
-      final isFocused = page.quill.focusNode.hasFocus;
+    double topOfRow = Editor.gapBetweenPages * 2;
+    for (int rowStart = 0; rowStart < pages.length; rowStart += pagesPerRow) {
+      final bottomOfRow =
+          topOfRow +
+          CanvasGestureDetector.getRowHeight(
+            firstPageIndex: rowStart,
+            pages: pages,
+            screenWidth: containerWidth,
+            twoPages: twoPages,
+          );
       final isInViewport =
-          boundingBox.bottom >= topOfPage && boundingBox.top <= bottomOfPage;
-      final shouldRender = isFocused || isInViewport;
+          boundingBox.bottom >= topOfRow && boundingBox.top <= bottomOfRow;
 
-      page.isRendered = shouldRender;
-      children.add(
-        shouldRender
+      Widget buildPage(int pageIndex) {
+        final page = pages[pageIndex];
+        final isFocused = page.quill.focusNode.hasFocus;
+        page.isRendered = isFocused || isInViewport;
+        return page.isRendered
             ? pageBuilder(context, pageIndex)
-            : placeholderPageBuilder(context, pageIndex),
-      );
+            : placeholderPageBuilder(context, pageIndex);
+      }
 
-      children.add(const SizedBox.square(dimension: Editor.gapBetweenPages));
+      children
+        ..add(
+          twoPages
+              ? SizedBox(
+                  width: containerWidth,
+                  child: Row(
+                    crossAxisAlignment: .start,
+                    children: [
+                      Expanded(child: buildPage(rowStart)),
+                      gap,
+                      Expanded(
+                        child: rowStart + 1 < pages.length
+                            ? buildPage(rowStart + 1)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                )
+              : buildPage(rowStart),
+        )
+        ..add(gap);
 
-      topOfPage = bottomOfPage + Editor.gapBetweenPages;
+      topOfRow = bottomOfRow + Editor.gapBetweenPages;
     }
 
-    children.add(const SizedBox.square(dimension: Editor.gapBetweenPages));
+    children.add(gap);
     return Column(children: children);
   }
 }
 
-@visibleForTesting
 class CanvasTransformCache {
   static const _maxCacheSize = 5;
   static final _cache = LinkedList<CanvasTransformCacheItem>();
@@ -748,7 +833,6 @@ class CanvasTransformCache {
     }
   }
 
-  @visibleForTesting
   static void clear() {
     _cache.clear();
   }

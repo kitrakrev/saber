@@ -41,6 +41,7 @@ class NoteViewState {
     required Matrix4 transform,
     required List<EditorPage> pages,
     required double screenWidth,
+    required bool twoPages,
   }) {
     final scale = transform.approxScale;
     final translation = transform.getTranslation();
@@ -49,8 +50,14 @@ class NoteViewState {
       scrollY: top,
       pages: pages,
       screenWidth: screenWidth,
+      twoPages: twoPages,
     );
-    final (pageTop, pageBottom) = _pageBounds(pageIndex, pages, screenWidth);
+    final (pageTop, pageBottom) = _pageBounds(
+      pageIndex,
+      pages,
+      screenWidth,
+      twoPages,
+    );
     return NoteViewState(
       scale: scale,
       x: translation.x / screenWidth,
@@ -86,10 +93,16 @@ class NoteViewState {
   Matrix4 toTransform({
     required List<EditorPage> pages,
     required double screenWidth,
+    required bool twoPages,
   }) {
     if (pages.isEmpty) return Matrix4.identity();
     final index = pageIndex.clamp(0, pages.length - 1);
-    final (pageTop, pageBottom) = _pageBounds(index, pages, screenWidth);
+    final (pageTop, pageBottom) = _pageBounds(
+      index,
+      pages,
+      screenWidth,
+      twoPages,
+    );
     final top = pageTop + pageOffset * (pageBottom - pageTop);
     return Matrix4.translationValues(x * screenWidth, -top * scale, 0)
       ..scaleByDouble(scale, scale, scale, 1);
@@ -107,14 +120,21 @@ class NoteViewState {
     int pageIndex,
     List<EditorPage> pages,
     double screenWidth,
-  ) {
-    double topOf(int index) => CanvasGestureDetector.getTopOfPage(
-      pageIndex: index,
+    bool twoPages,
+  ) => (
+    CanvasGestureDetector.getTopOfPage(
+      pageIndex: pageIndex,
       pages: pages,
       screenWidth: screenWidth,
-    );
-    return (topOf(pageIndex), topOf(pageIndex + 1));
-  }
+      twoPages: twoPages,
+    ),
+    CanvasGestureDetector.getBottomOfPage(
+      pageIndex: pageIndex,
+      pages: pages,
+      screenWidth: screenWidth,
+      twoPages: twoPages,
+    ),
+  );
 
   static NoteViewState? load(String filePath) {
     final json = stows.noteViewStates.value[filePath];

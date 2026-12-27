@@ -311,6 +311,13 @@ class Stows {
     defaultLineThickness,
     volatile: !_isOnMainIsolate,
   );
+
+  /// Whether pages are shown in pairs, like an open book.
+  final editorTwoPageView = PlainStow(
+    'editorTwoPageView',
+    false,
+    volatile: !_isOnMainIsolate,
+  );
   final lastZoomLock = PlainStow(
         'lastZoomLock',
         false,
