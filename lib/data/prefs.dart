@@ -345,6 +345,29 @@ class Stows {
     volatile: !_isOnMainIsolate,
   );
 
+  final driveSyncEnabled = PlainStow(
+    'driveSyncEnabled',
+    false,
+    volatile: !_isOnMainIsolate,
+  );
+
+  /// What each file looked like when it was last synced with Google Drive.
+  /// See [DriveSyncer].
+  final driveSyncIndex = PlainStow.json(
+    'driveSyncIndex',
+    <String, dynamic>{},
+    fromJson: (Object json) => json as Map<String, dynamic>,
+    volatile: !_isOnMainIsolate,
+  );
+
+  /// Where the user was in each note. See [NoteViewState].
+  final noteViewStates = PlainStow.json(
+    'noteViewStates',
+    <String, dynamic>{},
+    fromJson: (Object json) => json as Map<String, dynamic>,
+    volatile: !_isOnMainIsolate,
+  );
+
   /// File paths that have been deleted locally
   final fileSyncAlreadyDeleted = PlainStow(
     'fileSyncAlreadyDeleted',

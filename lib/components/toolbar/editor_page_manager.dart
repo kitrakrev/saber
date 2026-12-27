@@ -24,7 +24,7 @@ class EditorPageManager extends StatefulWidget {
   final int? currentPageIndex;
   final VoidCallback redrawAndSave;
 
-  final void Function(int) insertPageAfter;
+  final void Function(int, {bool isInfinite}) insertPageAfter;
   final void Function(int) duplicatePage;
   final void Function(int) clearPage;
   final void Function(int) deletePage;
@@ -98,17 +98,27 @@ class _EditorPageManagerState extends State<EditorPageManager> {
                   Row(
                     mainAxisAlignment: .center,
                     children: [
-                      IconButton(
-                        tooltip: t.editor.menu.insertPage,
-                        icon: const AdaptiveIcon(
-                          icon: Icons.insert_page_break,
-                          cupertinoIcon: CupertinoIcons.add,
+                      for (final isInfinite in const [false, true])
+                        IconButton(
+                          tooltip: isInfinite
+                              ? t.editor.menu.insertInfinitePage
+                              : t.editor.menu.insertPage,
+                          icon: AdaptiveIcon(
+                            icon: isInfinite
+                                ? Icons.all_inclusive
+                                : Icons.insert_page_break,
+                            cupertinoIcon: isInfinite
+                                ? CupertinoIcons.infinite
+                                : CupertinoIcons.add,
+                          ),
+                          onPressed: () => setState(() {
+                            widget.insertPageAfter(
+                              pageIndex,
+                              isInfinite: isInfinite,
+                            );
+                            scrollToPage(pageIndex + 1);
+                          }),
                         ),
-                        onPressed: () => setState(() {
-                          widget.insertPageAfter(pageIndex);
-                          scrollToPage(pageIndex + 1);
-                        }),
-                      ),
                       IconButton(
                         tooltip: t.editor.menu.duplicatePage,
                         icon: const AdaptiveIcon(

@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:saber/components/home/sort_button.dart';
+import 'package:saber/data/editor/note_view_state.dart';
 import 'package:saber/data/nextcloud/saber_syncer.dart';
 import 'package:saber/data/prefs.dart';
 import 'package:saber/i18n/strings.g.dart';
@@ -405,6 +406,13 @@ class FileManager {
     syncer.uploader.enqueueRel(toPath);
 
     _renameReferences(fromPath, toPath);
+    if (fromPath.endsWith(Editor.extension) &&
+        toPath.endsWith(Editor.extension)) {
+      NoteViewState.onNoteMoved(
+        fromPath.substring(0, fromPath.length - Editor.extension.length),
+        toPath.substring(0, toPath.length - Editor.extension.length),
+      );
+    }
     broadcastFileWrite(FileOperationType.delete, fromPath);
     broadcastFileWrite(FileOperationType.write, toPath);
 

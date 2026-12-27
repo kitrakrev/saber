@@ -31,8 +31,53 @@ class EditorPage extends ChangeNotifier implements HasSize {
     return Size(width * sf, height * sf);
   }
 
+  /// The size of the page as laid out in the note.
+  ///
+  /// If [isInfinite], this is only the size of the visible frame:
+  /// the content inside is [contentHeight] tall.
   @override
   final Size size;
+
+  /// Whether this page scrolls (endlessly) within its own frame.
+  final bool isInfinite;
+
+  /// How far an infinite page is scrolled, in page units.
+  final scrollNotifier = ValueNotifier<double>(0);
+
+  /// The height of the page's content, in page units.
+  ///
+  /// Infinite pages always have a blank frame below the lowest content,
+  /// so there's always more room to write.
+  double get contentHeight => contentHeightNotifier.value;
+  late final contentHeightNotifier = ValueNotifier<double>(
+    isInfinite ? _contentBottom() + size.height : size.height,
+  );
+
+  /// The part of the content that is visible through the page's frame.
+  Rect get visibleRect => Offset(0, scrollNotifier.value) & size;
+
+  double get maxScroll => max(0, contentHeight - size.height);
+
+  /// Makes room for any content added since the last time this was called.
+  /// Never shrinks the page, so that the content doesn't jump around.
+  void growToFitContent() {
+    if (!isInfinite) return;
+    contentHeightNotifier.value = max(
+      contentHeight,
+      _contentBottom() + size.height,
+    );
+  }
+
+  /// Scrolls the content of an infinite page by [delta] page units.
+  /// Returns the part of [delta] that was left over
+  /// after reaching the top or bottom.
+  double scrollBy(double delta) {
+    if (!isInfinite) return delta;
+    final before = scrollNotifier.value;
+    final after = (before + delta).clamp(0.0, maxScroll);
+    scrollNotifier.value = after;
+    return delta - (after - before);
+  }
 
   late final CanvasKey innerCanvasKey = CanvasKey();
   RenderBox? _renderBox;
@@ -82,7 +127,21 @@ class EditorPage extends ChangeNotifier implements HasSize {
       return size.height;
     }
 
-    /// The maximum y value of any stroke, image, or text.
+    final maxY = _contentBottom(lineHeight: lineHeight);
+
+    /// The uncropped height of the page.
+    /// In lots of cases, this is [Editor.defaultHeight].
+    final fullHeight = size.height;
+
+    /// The height of the canvas (cropped),
+    /// adjusted to be between 10% and 100% of the full height.
+    final croppedHeight = min(fullHeight, max(maxY, 0) + (0.1 * fullHeight));
+
+    return croppedHeight;
+  }
+
+  /// The maximum y value of any stroke, image, or text.
+  double _contentBottom({int lineHeight = 40}) {
     double maxY = 0;
     for (final stroke in strokes) {
       maxY = max(maxY, stroke.maxY);
@@ -98,16 +157,17 @@ class EditorPage extends ChangeNotifier implements HasSize {
           .length;
       maxY = max(maxY, linesOfText * lineHeight * 1.5); // ×1.5 fudge factor
     }
+    return maxY;
+  }
 
-    /// The uncropped height of the page.
-    /// In lots of cases, this is [Editor.defaultHeight].
-    final fullHeight = size.height;
-
-    /// The height of the canvas (cropped),
-    /// adjusted to be between 10% and 100% of the full height.
-    final croppedHeight = min(fullHeight, max(maxY, 0) + (0.1 * fullHeight));
-
-    return croppedHeight;
+  /// The number of frame-sized slices needed to show all the content,
+  /// e.g. when exporting an infinite page to a PDF.
+  int exportSliceCount({required int lineHeight}) {
+    if (!isInfinite) return 1;
+    return max(
+      1,
+      (_contentBottom(lineHeight: lineHeight) / size.height).ceil(),
+    );
   }
 
   new({
@@ -118,6 +178,7 @@ class EditorPage extends ChangeNotifier implements HasSize {
     List<EditorImage>? images,
     QuillStruct? quill,
     this.backgroundImage,
+    this.isInfinite = false,
   }) : assert(
          (size == null) || (width == null && height == null),
          "size and width/height shouldn't both be specified",
@@ -144,6 +205,7 @@ class EditorPage extends ChangeNotifier implements HasSize {
     final size = Size(json['w'] ?? defaultWidth, json['h'] ?? defaultHeight);
     return EditorPage(
       size: size,
+      isInfinite: json['inf'] == true,
       strokes: parseStrokesJson(
         json['s'] as List?,
         page: HasSize(size),
@@ -182,6 +244,7 @@ class EditorPage extends ChangeNotifier implements HasSize {
   Map<String, dynamic> toJson(OrderedAssetCache assets) => {
     'w': size.width,
     'h': size.height,
+    if (isInfinite) 'inf': true,
     if (strokes.isNotEmpty)
       's': strokes.map((stroke) => stroke.toJson()).toList(),
     if (images.isNotEmpty)
@@ -210,6 +273,13 @@ class EditorPage extends ChangeNotifier implements HasSize {
       index++;
     }
     strokes.insert(index, newStroke);
+
+    if (isInfinite) {
+      contentHeightNotifier.value = max(
+        contentHeight,
+        newStroke.maxY + size.height,
+      );
+    }
   }
 
   /// Sorts the strokes by [compareStrokes].
@@ -298,6 +368,8 @@ class EditorPage extends ChangeNotifier implements HasSize {
       image.dispose();
     }
     backgroundImage?.dispose();
+    scrollNotifier.dispose();
+    contentHeightNotifier.dispose();
     super.dispose();
   }
 
@@ -311,6 +383,8 @@ class EditorPage extends ChangeNotifier implements HasSize {
     quill.dispose();
     _pencilShader?.dispose();
     isRendered = false;
+    scrollNotifier.dispose();
+    contentHeightNotifier.dispose();
     super.dispose();
   }
 
@@ -322,6 +396,7 @@ class EditorPage extends ChangeNotifier implements HasSize {
     EditorImage? backgroundImage,
   }) => EditorPage(
     size: size ?? this.size,
+    isInfinite: isInfinite,
     strokes: strokes ?? this.strokes,
     images: images ?? this.images,
     quill: quill ?? this.quill,

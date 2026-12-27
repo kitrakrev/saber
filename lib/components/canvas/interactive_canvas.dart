@@ -40,6 +40,8 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.isDrawGesture,
     this.interactionEndFrictionCoefficient = kDrag,
     this.onInteractionEnd,
+    this.onInnerPanStart,
+    this.onInnerPanUpdate,
     this.onDrawEnd,
     this.onDrawStart,
     this.onDrawUpdate,
@@ -87,6 +89,8 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.isDrawGesture,
     this.interactionEndFrictionCoefficient = kDrag,
     this.onInteractionEnd,
+    this.onInnerPanStart,
+    this.onInnerPanUpdate,
     this.onDrawEnd,
     this.onDrawStart,
     this.onDrawUpdate,
@@ -339,6 +343,15 @@ class InteractiveCanvasViewer extends StatefulWidget {
 
   /// Called when any gesture ends.
   final GestureScaleEndCallback? onInteractionEnd;
+
+  /// Called when a one-finger pan or mouse scroll starts at the given global
+  /// position. Returns whether there's something there that can scroll on its
+  /// own, in which case [onInnerPanUpdate] will be called.
+  final bool Function(Offset globalPosition)? onInnerPanStart;
+
+  /// Called with a vertical pan in scene coordinates.
+  /// Returns the part of the pan that wasn't used.
+  final double Function(double sceneDeltaY)? onInnerPanUpdate;
 
   /// A [TransformationController] for the transformation performed on the
   /// child.
@@ -720,9 +733,28 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
 
   bool isCurrentGestureADrawGesture = false;
 
+  /// Whether the current pan started on something that scrolls on its own.
+  /// This is null until the pan has moved enough to tell
+  /// whether it can scroll any further in that direction.
+  bool? _isInnerPan = false;
+  double _lastInnerFling = 0;
+  late final AnimationController _innerFlingController;
+
+  /// Scrolls the page's inside as [_innerFlingController] slows down.
+  void _handleInnerFling() {
+    final value = _innerFlingController.value;
+    final leftover = widget.onInnerPanUpdate?.call(value - _lastInnerFling);
+    _lastInnerFling = value;
+    if (leftover != null && leftover.abs() > 0.01) {
+      _innerFlingController.stop();
+    }
+  }
+
   // Handle the start of a gesture. All of pan, scale, and rotate are handled
   // with GestureDetector's scale gesture.
   void _onScaleStart(ScaleStartDetails details) {
+    _innerFlingController.stop();
+    _isInnerPan = false;
     if (_controller.isAnimating) {
       _controller.stop();
       _controller.reset();
@@ -745,6 +777,9 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     if (widget.isDrawGesture?.call(details) ?? false) {
       isCurrentGestureADrawGesture = true;
       widget.onDrawStart?.call(details);
+    } else if (details.pointerCount <= 1 &&
+        (widget.onInnerPanStart?.call(details.focalPoint) ?? false)) {
+      _isInnerPan = null;
     }
   }
 
@@ -831,8 +866,16 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
           _currentAxis ??= _getPanAxis(_referenceFocalPoint!, focalPointScene);
           // Translate so that the same point in the scene is underneath the
           // focal point before and after the movement.
-          final Offset translationChange =
-              focalPointScene - _referenceFocalPoint!;
+          Offset translationChange = focalPointScene - _referenceFocalPoint!;
+          if (_isInnerPan != false && translationChange.dy != 0) {
+            final leftover = widget.onInnerPanUpdate!(translationChange.dy);
+            // If it's already at the end, scroll the whole note instead.
+            _isInnerPan ??= leftover != translationChange.dy;
+            translationChange = Offset(
+              translationChange.dx,
+              _isInnerPan! ? 0 : leftover,
+            );
+          }
           _transformer.value = _matrixTranslate(
             _transformer.value,
             translationChange,
@@ -870,6 +913,20 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
       case _GestureType.pan:
         if (details.velocity.pixelsPerSecond.distance < kMinFlingVelocity) {
           _currentAxis = null;
+          return;
+        }
+        if (_isInnerPan ?? false) {
+          _currentAxis = null;
+          _lastInnerFling = 0;
+          _innerFlingController.animateWith(
+            FrictionSimulation(
+              widget.interactionEndFrictionCoefficient,
+              0,
+              details.velocity.pixelsPerSecond.dy /
+                  _transformer.value.getMaxScaleOnAxis(),
+              tolerance: const Tolerance(velocity: 10),
+            ),
+          );
           return;
         }
         final Vector3 translationVector = _transformer.value.getTranslation();
@@ -951,10 +1008,16 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
           local - localDelta,
         );
 
-        _transformer.value = _matrixTranslate(
-          _transformer.value,
-          newFocalPointScene - focalPointScene,
-        );
+        Offset translation = newFocalPointScene - focalPointScene;
+        if (translation.dy != 0 &&
+            (widget.onInnerPanStart?.call(global) ?? false)) {
+          translation = Offset(
+            translation.dx,
+            widget.onInnerPanUpdate!(translation.dy),
+          );
+        }
+
+        _transformer.value = _matrixTranslate(_transformer.value, translation);
 
         return;
       }
@@ -1044,6 +1107,8 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     super.initState();
     _controller = AnimationController(vsync: this);
     _scaleController = AnimationController(vsync: this);
+    _innerFlingController = AnimationController.unbounded(vsync: this)
+      ..addListener(_handleInnerFling);
 
     _transformer.addListener(_handleTransformation);
   }
@@ -1069,6 +1134,7 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   void dispose() {
     _controller.dispose();
     _scaleController.dispose();
+    _innerFlingController.dispose();
     _transformer.removeListener(_handleTransformation);
     if (widget.transformationController == null) {
       _transformer.dispose();

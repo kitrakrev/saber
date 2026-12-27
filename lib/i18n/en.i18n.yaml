@@ -93,6 +93,15 @@ sentry:
       no: No
       later: Ask me later
 settings:
+  drive:
+    connect: Sync with Google Drive
+    connectDescription: Keeps your notes in a "Saber Notes" folder in your Drive
+    notConfigured: This build has no Google client ID
+    syncNow: Google Drive sync
+    syncing: Syncing…
+    upToDate: Up to date. Tap to sync now
+    disconnect: Disconnect Google Drive
+    disconnectDescription: Your notes stay on this device and in your Drive
   prefCategories:
     general: General
     writing: Writing
@@ -330,6 +339,7 @@ editor:
     clearPage: Clear page $page/$totalPages
     clearAllPages: Clear all pages
     insertPage: Insert page below
+    insertInfinitePage: Insert infinite scroll page below
     duplicatePage: Duplicate page
     deletePage: Delete page
     lineHeight: Line height

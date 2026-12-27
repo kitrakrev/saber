@@ -30,6 +30,7 @@ import 'package:saber/components/theming/saber_theme.dart';
 import 'package:saber/components/toolbar/editor_bottom_sheet.dart';
 import 'package:saber/components/toolbar/editor_page_manager.dart';
 import 'package:saber/components/toolbar/toolbar.dart';
+import 'package:saber/data/drive/drive_syncer.dart';
 import 'package:saber/data/editor/editor_core_info.dart';
 import 'package:saber/data/editor/editor_exporter.dart';
 import 'package:saber/data/editor/editor_history.dart';
@@ -184,11 +185,15 @@ class EditorState extends State<Editor> {
   void initState() {
     DynamicMaterialApp.addFullscreenListener(_setState);
 
+    DriveSyncer.openNotes.add(_getOpenNotePath);
+
     _initAsync();
     _assignKeybindings();
 
     super.initState();
   }
+
+  String _getOpenNotePath() => coreInfo.filePath + Editor.extension;
 
   void _initAsync() async {
     final filePath = await widget.initialPath;
@@ -305,7 +310,7 @@ class EditorState extends State<Editor> {
     for (int i = coreInfo.pages.length - 1; i >= 1; --i) {
       final thisPage = coreInfo.pages[i];
       final prevPage = coreInfo.pages[i - 1];
-      if (thisPage.isEmpty && prevPage.isEmpty) {
+      if (thisPage.isEmpty && prevPage.isEmpty && !thisPage.isInfinite) {
         final page = coreInfo.pages.removeAt(i);
         page.dispose();
         removedAPage = true;
@@ -499,7 +504,7 @@ class EditorState extends State<Editor> {
       final renderBox = coreInfo.pages[i].renderBox;
       if (renderBox == null) continue;
 
-      final pageBounds = Offset.zero & coreInfo.pages[i].size;
+      final pageBounds = coreInfo.pages[i].visibleRect;
       if (pageBounds.contains(renderBox.globalToLocal(focalPoint))) {
         return i;
       }
@@ -631,21 +636,26 @@ class EditorState extends State<Editor> {
       if (select.doneSelecting) {
         // Between -1 and 1
         int pageOffset = 0;
-        if (position.dy > page.size.height + changePageThreshold) {
+        final visibleRect = page.visibleRect;
+        if (position.dy > visibleRect.bottom + changePageThreshold) {
           // Selection is dragged past the bottom of the original page
           if (coreInfo.pages.length > select.selectResult.pageIndex + 1) {
             offset = Offset(
               offset.dx,
-              offset.dy - (page.size.height + changePageThreshold),
+              offset.dy -
+                  (page.size.height + changePageThreshold) +
+                  _scrollDifference(select.selectResult.pageIndex, 1),
             );
             pageOffset = 1;
           }
-        } else if (position.dy < -changePageThreshold) {
+        } else if (position.dy < visibleRect.top - changePageThreshold) {
           // Selection is dragged past the top of the original page
           if (select.selectResult.pageIndex > 0) {
             offset = Offset(
               offset.dx,
-              offset.dy + (page.size.height + changePageThreshold),
+              offset.dy +
+                  (page.size.height + changePageThreshold) +
+                  _scrollDifference(select.selectResult.pageIndex, -1),
             );
             pageOffset = -1;
           }
@@ -660,6 +670,10 @@ class EditorState extends State<Editor> {
 
         if (pageOffset != 0) {
           offset = position - previousPosition;
+          final scrollDifference = _scrollDifference(
+            select.selectResult.pageIndex,
+            pageOffset,
+          );
           selectionOffsetPage(select, pageOffset);
           dragPageIndex = onWhichPageIsFocalPoint(details.focalPoint);
 
@@ -672,7 +686,9 @@ class EditorState extends State<Editor> {
           // Recalculate the offset as if the selection were always moving to one page. Important for undo/redo
           offset = Offset(
             offset.dx,
-            offset.dy - pageOffset * (page.size.height + changePageThreshold),
+            offset.dy -
+                pageOffset * (page.size.height + changePageThreshold) +
+                scrollDifference,
           );
           pageNew.redrawStrokes();
         }
@@ -687,6 +703,12 @@ class EditorState extends State<Editor> {
     previousPosition = position;
     moveOffset += offset;
   }
+
+  /// When moving something from [pageIndex] to the page [pageOffset] after it,
+  /// the difference between how far (infinite) pages are scrolled.
+  double _scrollDifference(int pageIndex, int pageOffset) =>
+      coreInfo.pages[pageIndex + pageOffset].scrollNotifier.value -
+      coreInfo.pages[pageIndex].scrollNotifier.value;
 
   bool moveStrokeToPage(Stroke stroke, int pageIndexOrig, int pageIndexDest) {
     if (pageIndexOrig == pageIndexDest ||
@@ -1410,6 +1432,8 @@ class EditorState extends State<Editor> {
         pageIndex: currentPageIndex,
         rasterizeAllStrokes: true,
         pixelRatio: targetPixelRatio,
+        // export what's currently visible of an infinite page
+        contentTop: page.scrollNotifier.value,
       );
       final pngBytes = await image.toByteData(format: .png);
       image.dispose();
@@ -1731,23 +1755,33 @@ class EditorState extends State<Editor> {
                   triggerSave: saveToFile,
                 ),
                 actions: [
-                  IconButton(
-                    icon: const AdaptiveIcon(
-                      icon: Icons.insert_page_break,
-                      cupertinoIcon: CupertinoIcons.add,
+                  for (final isInfinite in const [false, true])
+                    IconButton(
+                      icon: AdaptiveIcon(
+                        icon: isInfinite
+                            ? Icons.all_inclusive
+                            : Icons.insert_page_break,
+                        cupertinoIcon: isInfinite
+                            ? CupertinoIcons.infinite
+                            : CupertinoIcons.add,
+                      ),
+                      tooltip: isInfinite
+                          ? t.editor.menu.insertInfinitePage
+                          : t.editor.menu.insertPage,
+                      onPressed: () => setState(() {
+                        final currentPageIndex = this.currentPageIndex;
+                        insertPageAfter(
+                          currentPageIndex,
+                          isInfinite: isInfinite,
+                        );
+                        CanvasGestureDetector.scrollToPage(
+                          pageIndex: currentPageIndex + 1,
+                          pages: coreInfo.pages,
+                          screenWidth: MediaQuery.sizeOf(context).width,
+                          transformationController: _transformationController,
+                        );
+                      }),
                     ),
-                    tooltip: t.editor.menu.insertPage,
-                    onPressed: () => setState(() {
-                      final currentPageIndex = this.currentPageIndex;
-                      insertPageAfter(currentPageIndex);
-                      CanvasGestureDetector.scrollToPage(
-                        pageIndex: currentPageIndex + 1,
-                        pages: coreInfo.pages,
-                        screenWidth: MediaQuery.sizeOf(context).width,
-                        transformationController: _transformationController,
-                      );
-                    }),
-                  ),
                   IconButton(
                     icon: const AdaptiveIcon(
                       icon: Icons.grid_view,
@@ -1978,16 +2012,17 @@ class EditorState extends State<Editor> {
     );
   }
 
-  void insertPageAfter(int pageIndex) => setState(() {
-    if (coreInfo.readOnly) return;
-    final page = EditorPage();
-    coreInfo.pages.insert(pageIndex + 1, page);
-    listenToQuillChanges(page.quill, pageIndex + 1);
-    history.recordChange(
-      HistoricPageInsert(pageIndex: pageIndex + 1, page: page),
-    );
-    autosaveAfterDelay();
-  });
+  void insertPageAfter(int pageIndex, {bool isInfinite = false}) =>
+      setState(() {
+        if (coreInfo.readOnly) return;
+        final page = EditorPage(isInfinite: isInfinite);
+        coreInfo.pages.insert(pageIndex + 1, page);
+        listenToQuillChanges(page.quill, pageIndex + 1);
+        history.recordChange(
+          HistoricPageInsert(pageIndex: pageIndex + 1, page: page),
+        );
+        autosaveAfterDelay();
+      });
 
   void clearPage(int pageIndex) {
     if (coreInfo.readOnly) return;
@@ -2121,6 +2156,8 @@ class EditorState extends State<Editor> {
       }
       await saveToFile();
     } finally {
+      DriveSyncer.openNotes.remove(_getOpenNotePath);
+      DriveSyncer.instance.scheduleSync();
       coreInfo.dispose();
     }
   }

@@ -3,6 +3,7 @@ import 'package:one_dollar_unistroke_recognizer/one_dollar_unistroke_recognizer.
 import 'package:onyxsdk_pen/onyxsdk_pen.dart';
 import 'package:saber/components/canvas/_stroke.dart';
 import 'package:saber/components/canvas/image/editor_image.dart';
+import 'package:saber/components/canvas/infinite_page_frame.dart';
 import 'package:saber/components/canvas/inner_canvas.dart';
 import 'package:saber/data/editor/editor_core_info.dart';
 import 'package:saber/data/editor/page.dart';
@@ -89,6 +90,22 @@ class Canvas extends StatelessWidget {
     }
   }
 
+  Widget _buildInnerCanvas(double height) => InnerCanvas(
+    key: page.innerCanvasKey,
+    pageIndex: pageIndex,
+    redrawPageListenable: page,
+    width: page.size.width,
+    height: height,
+    textEditing: textEditing,
+    coreInfo: coreInfo,
+    currentStroke: currentStroke,
+    currentStrokeDetectedShape: currentStrokeDetectedShape,
+    currentSelection: currentSelection,
+    setAsBackground: setAsBackground,
+    currentToolIsSelect: currentTool.toolId == ToolId.select,
+    currentScale: currentScale,
+  );
+
   @override
   Widget build(BuildContext context) {
     return Center(
@@ -114,21 +131,12 @@ class Canvas extends StatelessWidget {
                     strokeStyle: _getOnyxTool(currentTool),
                     strokeColor: _getOnyxColor(),
                     strokeWidth: _getOnyxWidth(),
-                    child: InnerCanvas(
-                      key: page.innerCanvasKey,
-                      pageIndex: pageIndex,
-                      redrawPageListenable: page,
-                      width: page.size.width,
-                      height: page.size.height,
-                      textEditing: textEditing,
-                      coreInfo: coreInfo,
-                      currentStroke: currentStroke,
-                      currentStrokeDetectedShape: currentStrokeDetectedShape,
-                      currentSelection: currentSelection,
-                      setAsBackground: setAsBackground,
-                      currentToolIsSelect: currentTool.toolId == ToolId.select,
-                      currentScale: currentScale,
-                    ),
+                    child: page.isInfinite
+                        ? InfinitePageFrame(
+                            page: page,
+                            builder: _buildInnerCanvas,
+                          )
+                        : _buildInnerCanvas(page.size.height),
                   ),
                 )
               : SizedBox(width: page.size.width, height: page.size.height),

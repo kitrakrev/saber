@@ -9,6 +9,7 @@ import 'package:keybinder/keybinder.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:saber/components/canvas/hud/canvas_hud.dart';
 import 'package:saber/components/canvas/interactive_canvas.dart';
+import 'package:saber/data/editor/note_view_state.dart';
 import 'package:saber/data/editor/page.dart';
 import 'package:saber/data/extensions/change_notifier_extensions.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
@@ -302,6 +303,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
     setInitialTransform();
     widget._transformationController.addListener(onTransformChanged);
     _assignKeybindings();
+    _lifecycleListener; // start listening
     super.initState();
   }
 
@@ -326,6 +328,8 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
     if (!widget._transformationController.value.isIdentity()) return;
 
     final transformCacheItem = CanvasTransformCache.get(widget.filePath);
+    final viewState = NoteViewState.load(widget.filePath);
+    viewState?.restorePageScrolls(widget.pages);
 
     if (transformCacheItem != null) {
       // if we're opening the same note, restore the last transform
@@ -333,6 +337,14 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
       if (zoomLockedValue != null) {
         zoomLockedValue = transformCacheItem.transform.approxScale;
       }
+    } else if (viewState != null) {
+      // we've opened this note before, so go back to the same place
+      final transform = viewState.toTransform(
+        pages: widget.pages,
+        screenWidth: MediaQuery.sizeOf(context).width,
+      );
+      widget._transformationController.value = transform;
+      if (zoomLockedValue != null) zoomLockedValue = transform.approxScale;
     } else if (widget.initialPageIndex != null) {
       // if we're opening a different note, scroll to the last recorded page
       CanvasGestureDetector.scrollToPage(
@@ -344,12 +356,76 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
     }
   }
 
+  /// The infinite page that's currently being scrolled.
+  EditorPage? _innerPanPage;
+
+  bool _onInnerPanStart(Offset globalPosition) {
+    _innerPanPage = null;
+    for (final page in widget.pages) {
+      if (!page.isInfinite || !page.isRendered) continue;
+      final renderBox = page.renderBox;
+      if (renderBox == null || !renderBox.attached) continue;
+      if (!page.visibleRect.contains(renderBox.globalToLocal(globalPosition)))
+        continue;
+      page.growToFitContent();
+      _innerPanPage = page;
+      return true;
+    }
+    return false;
+  }
+
+  double _onInnerPanUpdate(double sceneDeltaY) {
+    final page = _innerPanPage;
+    if (page == null || !widget.pages.contains(page)) return sceneDeltaY;
+
+    // because of FittedBox
+    final fit =
+        min(page.size.width, containerBounds.maxWidth) / page.size.width;
+    final leftover = -page.scrollBy(-sceneDeltaY / fit) * fit;
+    _saveViewStateAfterDelay();
+    return leftover;
+  }
+
+  Timer? _saveViewStateTimer;
+  late double _screenWidth;
+  late final _lifecycleListener = AppLifecycleListener(
+    onHide: _saveViewStateNow,
+  );
+
+  void _saveViewStateAfterDelay() {
+    _saveViewStateTimer?.cancel();
+    _saveViewStateTimer = Timer(const Duration(seconds: 1), _saveViewStateNow);
+  }
+
+  /// Remembers where the user is in this note, even after restarting the app.
+  void _saveViewStateNow() {
+    _saveViewStateTimer?.cancel();
+    if (widget.filePath.isEmpty || widget.pages.isEmpty) return;
+    // the user hasn't gone anywhere yet
+    if (widget._transformationController.value.isIdentity() &&
+        widget.pages.every((page) => page.scrollNotifier.value == 0))
+      return;
+    NoteViewState.capture(
+      transform: widget._transformationController.value,
+      pages: widget.pages,
+      screenWidth: _screenWidth,
+    ).save(widget.filePath);
+  }
+
+  @override
+  void didChangeDependencies() {
+    _screenWidth = MediaQuery.sizeOf(context).width;
+    super.didChangeDependencies();
+  }
+
   Timer? _snapZoomTimer;
 
   /// Corrects the transform if it's out of bounds.
   /// If the scale is less than 1, centers the pages horizontally.
   /// Otherwise, prevents the user from scrolling past the edges.
   void onTransformChanged() {
+    _saveViewStateAfterDelay();
+
     final scale = widget._transformationController.value.approxScale;
     final translation = widget._transformationController.value.getTranslation();
 
@@ -508,6 +584,8 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
 
                   isDrawGesture: widget.isDrawGesture,
                   onInteractionEnd: widget.onInteractionEnd,
+                  onInnerPanStart: _onInnerPanStart,
+                  onInnerPanUpdate: _onInnerPanUpdate,
                   onDrawStart: widget.onDrawStart,
                   onDrawUpdate: widget.onDrawUpdate,
                   onDrawEnd: widget.onDrawEnd,
@@ -555,6 +633,8 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
 
   @override
   void dispose() {
+    _saveViewStateNow();
+    _lifecycleListener.dispose();
     CanvasTransformCache.add(
       widget.filePath,
       widget._transformationController.value,

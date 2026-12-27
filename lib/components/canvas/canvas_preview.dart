@@ -11,11 +11,15 @@ class CanvasPreview extends StatelessWidget implements PreferredSizeWidget {
     this.pageIndex = 0,
     required this.height,
     required this.coreInfo,
+    this.contentTop = 0,
   });
 
   final int pageIndex;
   final double? height;
   final EditorCoreInfo coreInfo;
+
+  /// Where in an infinite page to start the preview from.
+  final double contentTop;
 
   late final pageSize =
       coreInfo.pages.getOrNull(pageIndex)?.size ?? EditorPage.defaultSize;
@@ -24,10 +28,30 @@ class CanvasPreview extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (contentTop <= 0) return _buildInnerCanvas(preferredSize.height);
+
+    final fullHeight = contentTop + preferredSize.height;
+    return SizedBox.fromSize(
+      size: preferredSize,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minHeight: fullHeight,
+          maxHeight: fullHeight,
+          child: Transform.translate(
+            offset: Offset(0, -contentTop),
+            child: _buildInnerCanvas(fullHeight),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInnerCanvas(double height) {
     return InnerCanvas(
       pageIndex: pageIndex,
       width: preferredSize.width,
-      height: preferredSize.height,
+      height: height,
       showPageIndicator: stows.printPageIndicators.value,
       coreInfo: coreInfo,
       currentStroke: null,

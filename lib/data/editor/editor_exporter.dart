@@ -41,15 +41,27 @@ abstract class EditorExporter {
 
     final pdf = pw.Document();
 
+    // Infinite pages are split into multiple normal-sized pages
+    final slices = [
+      for (final (pageIndex, page) in coreInfo.pages.indexed)
+        for (
+          int i = 0;
+          i < page.exportSliceCount(lineHeight: coreInfo.lineHeight);
+          ++i
+        )
+          (pageIndex: pageIndex, contentTop: i * page.size.height),
+    ];
+
     // screenshot each page
     final pool = Pool((Platform.numberOfProcessors ~/ 2).clamp(1, 4));
     final pageScreenshots = await Future.wait(
       List.generate(
-        coreInfo.pages.length,
-        (pageIndex) => pool.withResource(() async {
+        slices.length,
+        (sliceIndex) => pool.withResource(() async {
           final uiImage = await screenshotPage(
             coreInfo: coreInfo,
-            pageIndex: pageIndex,
+            pageIndex: slices[sliceIndex].pageIndex,
+            contentTop: slices[sliceIndex].contentTop,
           );
           final byteData = await uiImage.toByteData(
             format: ui.ImageByteFormat.rawRgba,
@@ -70,7 +82,7 @@ abstract class EditorExporter {
       ),
     );
 
-    for (int pageIndex = 0; pageIndex < pageScreenshots.length; ++pageIndex) {
+    for (final (sliceIndex, (:pageIndex, :contentTop)) in slices.indexed) {
       final page = coreInfo.pages[pageIndex];
       final pageSize = page.size;
       pdf.addPage(
@@ -88,8 +100,16 @@ abstract class EditorExporter {
                   ).flatten();
 
                   final strokes = page.strokes.where(
-                    (stroke) => !shouldRasterizeStroke(stroke),
+                    (stroke) =>
+                        !shouldRasterizeStroke(stroke) &&
+                        (contentTop <= 0 || stroke.maxY >= contentTop),
                   );
+                  if (contentTop > 0) {
+                    // PDFs have the y axis pointing up
+                    pdfGraphics.setTransform(
+                      Matrix4.translationValues(0, contentTop, 0),
+                    );
+                  }
                   for (final stroke in strokes) {
                     final strokeColor = PdfColor.fromInt(
                       stroke.color.toARGB32(),
@@ -135,7 +155,7 @@ abstract class EditorExporter {
                   }
                 },
                 child: pw.Image(
-                  pw.ImageImage(pageScreenshots[pageIndex]),
+                  pw.ImageImage(pageScreenshots[sliceIndex]),
                   width: pageSize.width,
                   height: pageSize.height,
                 ),
@@ -164,6 +184,7 @@ abstract class EditorExporter {
     Size? targetSize,
     double? cropHeight,
     double pixelRatio = 2,
+    double contentTop = 0,
   }) async {
     final page = coreInfo.pages[pageIndex].cloneForRasterization(
       rasterizeAllStrokes: rasterizeAllStrokes,
@@ -188,6 +209,7 @@ abstract class EditorExporter {
             pageIndex: pageIndex,
             height: cropHeight,
             coreInfo: coreInfo,
+            contentTop: contentTop,
           ),
         ),
         pixelRatio: pixelRatio,

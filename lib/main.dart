@@ -15,6 +15,7 @@ import 'package:path_to_regexp/path_to_regexp.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:saber/components/canvas/pencil_shader.dart';
 import 'package:saber/components/theming/dynamic_material_app.dart';
+import 'package:saber/data/drive/drive_syncer.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
 import 'package:saber/data/flavor_config.dart';
 import 'package:saber/data/nextcloud/nc_http_overrides.dart';
@@ -142,6 +143,7 @@ void startSyncAfterLoaded() async {
   // start syncing
   syncer.downloader.refresh();
   syncer.uploader.refresh();
+  DriveSyncer.instance.start();
 }
 
 void setLocale() {

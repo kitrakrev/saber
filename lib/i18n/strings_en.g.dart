@@ -127,6 +127,7 @@ class Translations$settings$en {
 	final Translations _root; // ignore: unused_field
 
 	// Translations
+	late final Translations$settings$drive$en drive = Translations$settings$drive$en.internal(_root);
 	late final Translations$settings$prefCategories$en prefCategories = Translations$settings$prefCategories$en.internal(_root);
 	late final Translations$settings$prefLabels$en prefLabels = Translations$settings$prefLabels$en.internal(_root);
 	late final Translations$settings$prefDescriptions$en prefDescriptions = Translations$settings$prefDescriptions$en.internal(_root);
@@ -616,6 +617,39 @@ class Translations$sentry$consent$en {
 
 	late final Translations$sentry$consent$description$en description = Translations$sentry$consent$description$en.internal(_root);
 	late final Translations$sentry$consent$answers$en answers = Translations$sentry$consent$answers$en.internal(_root);
+}
+
+// Path: settings.drive
+class Translations$settings$drive$en {
+	Translations$settings$drive$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Sync with Google Drive'
+	String get connect => 'Sync with Google Drive';
+
+	/// en: 'Keeps your notes in a "Saber Notes" folder in your Drive'
+	String get connectDescription => 'Keeps your notes in a "Saber Notes" folder in your Drive';
+
+	/// en: 'This build has no Google client ID'
+	String get notConfigured => 'This build has no Google client ID';
+
+	/// en: 'Google Drive sync'
+	String get syncNow => 'Google Drive sync';
+
+	/// en: 'Syncing…'
+	String get syncing => 'Syncing…';
+
+	/// en: 'Up to date. Tap to sync now'
+	String get upToDate => 'Up to date. Tap to sync now';
+
+	/// en: 'Disconnect Google Drive'
+	String get disconnect => 'Disconnect Google Drive';
+
+	/// en: 'Your notes stay on this device and in your Drive'
+	String get disconnectDescription => 'Your notes stay on this device and in your Drive';
 }
 
 // Path: settings.prefCategories
@@ -1274,6 +1308,9 @@ class Translations$editor$menu$en {
 
 	/// en: 'Insert page below'
 	String get insertPage => 'Insert page below';
+
+	/// en: 'Insert infinite scroll page below'
+	String get insertInfinitePage => 'Insert infinite scroll page below';
 
 	/// en: 'Duplicate page'
 	String get duplicatePage => 'Duplicate page';
