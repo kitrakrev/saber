@@ -220,7 +220,7 @@ class EditorState extends State<Editor> {
     }
 
     for (int pageIndex = 0; pageIndex < coreInfo.pages.length; pageIndex++) {
-      listenToQuillChanges(coreInfo.pages[pageIndex].quill, pageIndex);
+      listenToQuillChanges(coreInfo.pages[pageIndex].quill);
     }
 
     if (coreInfo.isEmpty) {
@@ -299,7 +299,7 @@ class EditorState extends State<Editor> {
     while (pageIndex >= coreInfo.pages.length - 1) {
       final page = EditorPage();
       coreInfo.pages.add(page);
-      listenToQuillChanges(page.quill, coreInfo.pages.length - 1);
+      listenToQuillChanges(page.quill);
     }
   }
 
@@ -570,6 +570,7 @@ class EditorState extends State<Editor> {
 
   void onDrawStart(ScaleStartDetails details) {
     _lastDrawnPageIndex = dragPageIndex;
+    _canRedoBeforeDraw = history.canRedo;
     final page = coreInfo.pages[dragPageIndex!];
     final position = page.renderBox!.globalToLocal(details.focalPoint);
     history.canRedo = false;
@@ -808,6 +809,7 @@ class EditorState extends State<Editor> {
   }
 
   void onDrawEnd(ScaleEndDetails details) {
+    _canRedoBeforeDraw = null;
     if (dragPageIndex == null) {
       return;
     }
@@ -879,6 +881,146 @@ class EditorState extends State<Editor> {
     if (shouldSave) autosaveAfterDelay();
   }
 
+  /// Whether redo was possible before the current draw gesture.
+  /// This is null if nothing is being drawn.
+  bool? _canRedoBeforeDraw;
+
+  /// Reverts the current draw gesture (if any) as if it never happened.
+  void _cancelDrawing() {
+    final canRedo = _canRedoBeforeDraw;
+    if (canRedo == null) return;
+    _canRedoBeforeDraw = null;
+
+    if (currentTool is Pen) {
+      (currentTool as Pen).onDragEnd();
+    } else if (currentTool is Eraser) {
+      final erased = (currentTool as Eraser).onDragEnd();
+      if (erased.isNotEmpty) undo(HistoricDelete(strokes: erased, images: []));
+    } else if (currentTool is Select) {
+      Select.currentSelect.unselect();
+    } else if (currentTool is LaserPointer) {
+      (currentTool as LaserPointer).onDragEnd(() {}, (_) {});
+    }
+
+    history.canRedo = canRedo;
+    dragPageIndex = null;
+    setState(() {});
+  }
+
+  /// Shows what can be done with the page that's being pressed.
+  bool onLongPress(Offset globalPosition) {
+    // Long pressing selects text instead
+    if (currentTool == Tool.textEditing) return false;
+
+    final pageIndex = onWhichPageIsFocalPoint(globalPosition);
+    if (pageIndex == null) return false;
+    final page = coreInfo.pages[pageIndex];
+    if (coreInfo.readOnly && !page.isInfinite) return false;
+
+    final select = Select.currentSelect;
+    if (currentTool is Select &&
+        select.doneSelecting &&
+        select.selectResult.pageIndex == pageIndex &&
+        select.selectResult.path.contains(
+          page.renderBox!.globalToLocal(globalPosition),
+        ))
+      return false; // about to drag the selection
+
+    _cancelDrawing();
+    unawaited(Feedback.forLongPress(context));
+    unawaited(_showPageMenu(page, globalPosition));
+    return true;
+  }
+
+  Future<void> _showPageMenu(EditorPage page, Offset globalPosition) async {
+    final pageNumber = coreInfo.pages.indexOf(page) + 1;
+    final totalPages = coreInfo.pages.length;
+
+    PopupMenuItem<void Function(int pageIndex)> item(
+      IconData icon,
+      String text,
+      void Function(int pageIndex) action, {
+      bool enabled = true,
+    }) => PopupMenuItem(
+      value: action,
+      enabled: enabled,
+      child: ListTile(
+        contentPadding: .zero,
+        enabled: enabled,
+        leading: Icon(icon),
+        title: Text(text),
+      ),
+    );
+
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+    final action = await showMenu(
+      context: context,
+      position: .fromRect(
+        overlay.globalToLocal(globalPosition) & .zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem(
+          enabled: false,
+          height: 32,
+          child: Text('$pageNumber / $totalPages'),
+        ),
+        if (page.isInfinite)
+          item(
+            Icons.vertical_align_top,
+            t.editor.menu.goToTop,
+            (_) => _canvasGestureDetectorKey.currentState
+                ?.scrollToTopOfInfinitePage(page),
+            enabled: page.scrollNotifier.value > 0,
+          ),
+        if (!coreInfo.readOnly) ...[
+          item(Icons.insert_page_break, t.editor.menu.insertPage, (pageIndex) {
+            insertPageAfter(pageIndex);
+            _scrollToPage(pageIndex + 1);
+          }),
+          item(Icons.all_inclusive, t.editor.menu.insertInfinitePage, (
+            pageIndex,
+          ) {
+            insertPageAfter(pageIndex, isInfinite: true);
+            _scrollToPage(pageIndex + 1);
+          }),
+          item(Icons.content_copy, t.editor.menu.duplicatePage, (pageIndex) {
+            duplicatePage(pageIndex);
+            _scrollToPage(pageIndex + 1);
+          }),
+          item(
+            Icons.cleaning_services,
+            t.editor.menu.clearPage(page: pageNumber, totalPages: totalPages),
+            clearPage,
+            enabled: page.strokes.isNotEmpty || page.images.isNotEmpty,
+          ),
+          item(
+            Icons.delete,
+            t.editor.menu.deletePage,
+            deletePage,
+            // An empty last page would just be replaced with another one
+            enabled:
+                pageNumber < totalPages || page.isNotEmpty || page.isInfinite,
+          ),
+        ],
+      ],
+    );
+    if (action == null || !mounted) return;
+
+    // The note may have changed while the menu was open
+    final pageIndex = coreInfo.pages.indexOf(page);
+    if (pageIndex >= 0) action(pageIndex);
+  }
+
+  void _scrollToPage(int pageIndex) => CanvasGestureDetector.scrollToPage(
+    pageIndex: pageIndex,
+    pages: coreInfo.pages,
+    screenWidth: MediaQuery.sizeOf(context).width,
+    twoPages: stows.editorTwoPageView.value,
+    transformationController: _transformationController,
+  );
+
   void onInteractionEnd(ScaleEndDetails details) {
     // reset after 1ms to keep track of the same gesture only
     _lastSeenPointerCountTimer?.cancel();
@@ -942,9 +1084,15 @@ class EditorState extends State<Editor> {
     autosaveAfterDelay();
   }
 
-  void listenToQuillChanges(QuillStruct quill, int pageIndex) {
+  void listenToQuillChanges(QuillStruct quill) {
     quill.changeSubscription?.cancel();
     quill.changeSubscription = quill.controller.changes.listen((event) {
+      // Pages may have been inserted or removed since we started listening
+      final pageIndex = coreInfo.pages.indexWhere(
+        (page) => page.quill == quill,
+      );
+      if (pageIndex < 0) return;
+
       final undoRedoButtonsNeedUpdating = !history.canUndo || history.canRedo;
       _addQuillChangeToHistory(
         quill: quill,
@@ -1350,7 +1498,7 @@ class EditorState extends State<Editor> {
         ),
       );
       coreInfo.pages.insert(pageIndex, page);
-      listenToQuillChanges(page.quill, pageIndex);
+      listenToQuillChanges(page.quill);
       newPages.add(page);
     }
 
@@ -1490,6 +1638,7 @@ class EditorState extends State<Editor> {
       filePath: coreInfo.filePath,
       isDrawGesture: isDrawGesture,
       onInteractionEnd: onInteractionEnd,
+      onLongPress: onLongPress,
       onDrawStart: onDrawStart,
       onDrawUpdate: onDrawUpdate,
       onDrawEnd: onDrawEnd,
@@ -2016,46 +2165,19 @@ class EditorState extends State<Editor> {
         autosaveAfterDelay();
       }),
       insertPageAfter: insertPageAfter,
-      duplicatePage: (int pageIndex) => setState(() {
-        if (coreInfo.readOnly) return;
-        final page = coreInfo.pages[pageIndex];
-        final newPage = page.copyWith(
-          strokes: page.strokes
-              .map((stroke) => stroke.copy()..pageIndex += 1)
-              .toList(),
-          images: page.images
-              .map((image) => image.copy()..pageIndex += 1)
-              .toList(),
-          quill: QuillStruct(
-            controller: flutter_quill.QuillController(
-              document: flutter_quill.Document.fromDelta(
-                page.quill.controller.document.toDelta(),
-              ),
-              selection: const TextSelection.collapsed(offset: 0),
-            ),
-            focusNode: FocusNode(debugLabel: 'Quill Focus Node'),
-          ),
-          backgroundImage: page.backgroundImage?.copy()?..pageIndex += 1,
-        );
-        coreInfo.pages.insert(pageIndex + 1, newPage);
-        listenToQuillChanges(newPage.quill, pageIndex + 1);
-        history.recordChange(
-          HistoricPageInsert(pageIndex: pageIndex + 1, page: newPage),
-        );
-        autosaveAfterDelay();
-      }),
+      duplicatePage: duplicatePage,
       clearPage: clearPage,
-      deletePage: (int pageIndex) => setState(() {
-        if (coreInfo.readOnly) return;
-        final page = coreInfo.pages.removeAt(pageIndex);
-        createPage(pageIndex - 1);
-        history.recordChange(
-          HistoricPageDelete(pageIndex: pageIndex, page: page),
-        );
-        autosaveAfterDelay();
-      }),
+      deletePage: deletePage,
       transformationController: _transformationController,
     );
+  }
+
+  /// Corrects the page indices after inserting or removing pages.
+  void _updatePageIndices() {
+    Select.currentSelect.unselect();
+    for (int i = 0; i < coreInfo.pages.length; ++i) {
+      coreInfo.pages[i].updatePageIndex(i);
+    }
   }
 
   void insertPageAfter(int pageIndex, {bool isInfinite = false}) =>
@@ -2063,12 +2185,50 @@ class EditorState extends State<Editor> {
         if (coreInfo.readOnly) return;
         final page = EditorPage(isInfinite: isInfinite);
         coreInfo.pages.insert(pageIndex + 1, page);
-        listenToQuillChanges(page.quill, pageIndex + 1);
+        _updatePageIndices();
+        listenToQuillChanges(page.quill);
         history.recordChange(
           HistoricPageInsert(pageIndex: pageIndex + 1, page: page),
         );
         autosaveAfterDelay();
       });
+
+  void duplicatePage(int pageIndex) => setState(() {
+    if (coreInfo.readOnly) return;
+    final page = coreInfo.pages[pageIndex];
+    final newPage = page.copyWith(
+      strokes: page.strokes
+          .map((stroke) => stroke.copy()..pageIndex += 1)
+          .toList(),
+      images: page.images.map((image) => image.copy()..pageIndex += 1).toList(),
+      quill: QuillStruct(
+        controller: flutter_quill.QuillController(
+          document: flutter_quill.Document.fromDelta(
+            page.quill.controller.document.toDelta(),
+          ),
+          selection: const TextSelection.collapsed(offset: 0),
+        ),
+        focusNode: FocusNode(debugLabel: 'Quill Focus Node'),
+      ),
+      backgroundImage: page.backgroundImage?.copy()?..pageIndex += 1,
+    );
+    coreInfo.pages.insert(pageIndex + 1, newPage);
+    _updatePageIndices();
+    listenToQuillChanges(newPage.quill);
+    history.recordChange(
+      HistoricPageInsert(pageIndex: pageIndex + 1, page: newPage),
+    );
+    autosaveAfterDelay();
+  });
+
+  void deletePage(int pageIndex) => setState(() {
+    if (coreInfo.readOnly) return;
+    final page = coreInfo.pages.removeAt(pageIndex);
+    createPage(pageIndex - 1);
+    _updatePageIndices();
+    history.recordChange(HistoricPageDelete(pageIndex: pageIndex, page: page));
+    autosaveAfterDelay();
+  });
 
   void clearPage(int pageIndex) {
     if (coreInfo.readOnly) return;
@@ -2147,13 +2307,7 @@ class EditorState extends State<Editor> {
     CanvasTransformCache.clear();
     setState(() {
       stows.editorTwoPageView.value = !stows.editorTwoPageView.value;
-      CanvasGestureDetector.scrollToPage(
-        pageIndex: pageIndex,
-        pages: coreInfo.pages,
-        screenWidth: MediaQuery.sizeOf(context).width,
-        twoPages: stows.editorTwoPageView.value,
-        transformationController: _transformationController,
-      );
+      _scrollToPage(pageIndex);
     });
   }
 

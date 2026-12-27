@@ -36,6 +36,7 @@ class DriveSyncer {
   static final openNotes = <String Function()>{};
 
   static const _viewStatesPath = '/.note_view_states.json';
+  static const _labelsPath = '/.note_labels.json';
   static final _noteFileRegex = RegExp(r'^(.+\.sbn2?)(\.(\d+|p))?$');
 
   Timer? _timer;
@@ -48,8 +49,12 @@ class DriveSyncer {
       stows.driveSyncEnabled.waitUntilRead(),
       stows.driveSyncIndex.waitUntilRead(),
       stows.noteViewStates.waitUntilRead(),
+      stows.noteLabels.waitUntilRead(),
     ]);
     FileManager.fileWriteStream.stream.listen((_) {
+      if (!isSyncing.value) scheduleSync();
+    });
+    stows.noteLabels.addListener(() {
       if (!isSyncing.value) scheduleSync();
     });
     AppLifecycleListener(onResume: scheduleSync);
@@ -101,6 +106,7 @@ class DriveSyncer {
       remote.putIfAbsent(file.path, () => file);
     }
     final viewStates = remote.remove(_viewStatesPath);
+    final labels = remote.remove(_labelsPath);
     final local = await _listLocalFiles();
 
     // If one side has suddenly become empty (e.g. the data folder was changed
@@ -124,7 +130,8 @@ class DriveSyncer {
         firstError ??= e;
       }
     }
-    await _syncViewStates(viewStates);
+    await _syncJson(_viewStatesPath, viewStates, stows.noteViewStates);
+    await _syncJson(_labelsPath, labels, stows.noteLabels);
     if (firstError != null) throw firstError;
   }
 
@@ -331,9 +338,13 @@ class DriveSyncer {
     }
   }
 
-  /// Syncs where the user was in each note, keeping the latest of each.
-  Future<void> _syncViewStates(DriveFile? file) async {
-    final local = stows.noteViewStates.value;
+  /// Syncs something that's stored for each note (e.g. where the user was),
+  /// keeping the latest of each.
+  Future<void> _syncJson(
+    String drivePath,
+    DriveFile? file,
+    ValueNotifier<Map<String, dynamic>> stow,
+  ) async {
     var remote = <String, dynamic>{};
     if (file != null) {
       try {
@@ -341,9 +352,11 @@ class DriveSyncer {
           utf8.decode(await _store.download(file)),
         ) as Map<String, dynamic>;
       } on FormatException catch (e) {
-        log.warning('Ignoring corrupted view states: $e');
+        log.warning('Ignoring corrupted $drivePath: $e');
       }
     }
+    // Get this after downloading, so changes in the meantime aren't lost
+    final local = stow.value;
 
     int time(Object? state) => (state as Map?)?['t'] as int? ?? -1;
     final merged = {...remote};
@@ -358,10 +371,10 @@ class DriveSyncer {
       if (time(state) > time(local[path])) localIsOutdated = true;
     }
 
-    if (localIsOutdated) stows.noteViewStates.value = merged;
+    if (localIsOutdated) stow.value = merged;
     if (remoteIsOutdated) {
       await _store.upload(
-        _viewStatesPath,
+        drivePath,
         utf8.encode(jsonEncode(merged)),
         existing: file,
       );

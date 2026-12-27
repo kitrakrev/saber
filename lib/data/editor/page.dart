@@ -82,6 +82,8 @@ class EditorPage extends ChangeNotifier implements HasSize {
   late final CanvasKey innerCanvasKey = CanvasKey();
   RenderBox? _renderBox;
   RenderBox? get renderBox {
+    // e.g. if this page was deleted and then restored
+    if (!(_renderBox?.attached ?? true)) _renderBox = null;
     return _renderBox ??=
         innerCanvasKey.currentState?.context.findRenderObject() as RenderBox?;
   }

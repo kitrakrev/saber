@@ -57,6 +57,25 @@ home:
       one: Permanently delete the selected note?
       other: Permanently delete the selected notes?
     delete: Delete
+  recycleBin:
+    recycleBin: Recycle bin
+    noNotes: The recycle bin is empty
+    explanation: You can restore it from the recycle bin for $days days.
+    cannotBeUndone: This can't be undone.
+    restore: Restore
+    deleteForever: Delete forever
+    emptyBin: Empty bin
+    daysLeft:
+      one: $n day left
+      other: $n days left
+  labels:
+    favorites: Favorites
+    addFavorite: Add to favorites
+    removeFavorite: Remove from favorites
+    tags: Tags
+    newTag: New tag
+    save: Save
+    noMatches: No matching notes
   renameFolder:
     renameFolder: Rename folder
     folderName: Folder name
@@ -342,6 +361,7 @@ editor:
     insertInfinitePage: Insert infinite scroll page below
     duplicatePage: Duplicate page
     deletePage: Delete page
+    goToTop: Go to top
     lineHeight: Line height
     lineHeightDescription: Also controls the text size for typed notes
     lineThickness: Line thickness

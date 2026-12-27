@@ -10,6 +10,7 @@ import 'package:saber/data/constants.dart';
 import 'package:saber/data/extensions/color_extensions.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
 import 'package:saber/data/is_this_a_test.dart';
+import 'package:saber/data/note_labels.dart';
 import 'package:saber/data/prefs.dart';
 import 'package:saber/data/routes.dart';
 import 'package:saber/i18n/strings.g.dart';
@@ -61,6 +62,13 @@ class _PreviewCardState extends State<PreviewCard> {
     } else {
       thumbnail.image = FileImage(imageFile);
     }
+  }
+
+  @override
+  void didUpdateWidget(PreviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // e.g. unselected after pressing a button in the footer
+    if (widget.selected != oldWidget.selected) expanded.value = widget.selected;
   }
 
   StreamSubscription? fileWriteSubscription;
@@ -209,10 +217,49 @@ class _PreviewCardState extends State<PreviewCard> {
             ),
             Padding(
               padding: const .all(8),
-              child: Text(
-                widget.filePath.substring(widget.filePath.lastIndexOf('/') + 1),
-                maxLines: 2,
-                overflow: .ellipsis,
+              child: ListenableBuilder(
+                listenable: stows.noteLabels,
+                builder: (context, _) {
+                  final tags = NoteLabels.tagsOf(widget.filePath);
+                  return Column(
+                    crossAxisAlignment: .start,
+                    mainAxisSize: .min,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            if (NoteLabels.isFavorite(widget.filePath))
+                              WidgetSpan(
+                                alignment: .middle,
+                                child: Icon(
+                                  Icons.star,
+                                  size: 18,
+                                  color: colorScheme.primary,
+                                  semanticLabel: t.home.labels.favorites,
+                                ),
+                              ),
+                            TextSpan(
+                              text: widget.filePath.substring(
+                                widget.filePath.lastIndexOf('/') + 1,
+                              ),
+                            ),
+                          ],
+                        ),
+                        maxLines: 2,
+                        overflow: .ellipsis,
+                      ),
+                      if (tags.isNotEmpty)
+                        Text(
+                          tags.map((tag) => '#$tag').join(' '),
+                          maxLines: 1,
+                          overflow: .ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ],

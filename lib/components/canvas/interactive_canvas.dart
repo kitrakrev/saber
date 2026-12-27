@@ -10,6 +10,7 @@ library;
 
 // ignore_for_file: omit_obvious_property_types
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show clampDouble;
@@ -42,6 +43,7 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.onInteractionEnd,
     this.onInnerPanStart,
     this.onInnerPanUpdate,
+    this.onLongPress,
     this.onDrawEnd,
     this.onDrawStart,
     this.onDrawUpdate,
@@ -91,6 +93,7 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.onInteractionEnd,
     this.onInnerPanStart,
     this.onInnerPanUpdate,
+    this.onLongPress,
     this.onDrawEnd,
     this.onDrawStart,
     this.onDrawUpdate,
@@ -352,6 +355,11 @@ class InteractiveCanvasViewer extends StatefulWidget {
   /// Called with a vertical pan in scene coordinates.
   /// Returns the part of the pan that wasn't used.
   final double Function(double sceneDeltaY)? onInnerPanUpdate;
+
+  /// Called when a single finger is held still at the given global position.
+  /// Returns whether this was handled, in which case the rest of the gesture
+  /// is ignored: [onDrawEnd] won't be called even if [onDrawStart] was.
+  final bool Function(Offset globalPosition)? onLongPress;
 
   /// A [TransformationController] for the transformation performed on the
   /// child.
@@ -750,9 +758,36 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     }
   }
 
+  /// Detects long presses.
+  ///
+  /// This isn't a [LongPressGestureRecognizer] because that would compete with
+  /// the scale gesture, which delays the start of every stroke.
+  Timer? _longPressTimer;
+  Offset _longPressPosition = Offset.zero;
+  bool _wasLongPressed = false;
+
+  /// Whether there were still fingers on the screen after the last gesture,
+  /// e.g. when lifting one finger after zooming.
+  bool _hasLeftoverPointers = false;
+
+  void _onLongPress() {
+    if (!(widget.onLongPress?.call(_longPressPosition) ?? false)) return;
+    _wasLongPressed = true;
+    isCurrentGestureADrawGesture = false;
+  }
+
   // Handle the start of a gesture. All of pan, scale, and rotate are handled
   // with GestureDetector's scale gesture.
   void _onScaleStart(ScaleStartDetails details) {
+    _longPressTimer?.cancel();
+    _wasLongPressed = false;
+    if (details.pointerCount == 1 &&
+        details.kind == PointerDeviceKind.touch &&
+        !_hasLeftoverPointers) {
+      _longPressPosition = details.focalPoint;
+      _longPressTimer = Timer(kLongPressTimeout, _onLongPress);
+    }
+
     _innerFlingController.stop();
     _isInnerPan = false;
     if (_controller.isAnimating) {
@@ -786,6 +821,13 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   // Handle an update to an ongoing gesture. All of pan, scale, and rotate are
   // handled with GestureDetector's scale gesture.
   void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (_wasLongPressed) return;
+    // Be stricter when drawing, so that small handwriting isn't interrupted
+    final slop = isCurrentGestureADrawGesture ? kTouchSlop / 3 : kTouchSlop;
+    if (details.pointerCount > 1 ||
+        (details.focalPoint - _longPressPosition).distance > slop)
+      _longPressTimer?.cancel();
+
     final double scale = _transformer.value.getMaxScaleOnAxis();
     _scaleAnimationFocalPoint = details.localFocalPoint;
     final Offset focalPointScene = _transformer.toScene(
@@ -888,7 +930,15 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   // Handle the end of a gesture of _GestureType. All of pan, scale, and rotate
   // are handled with GestureDetector's scale gesture.
   void _onScaleEnd(ScaleEndDetails details) {
+    _longPressTimer?.cancel();
+    _hasLeftoverPointers = details.pointerCount > 0;
     widget.onInteractionEnd?.call(details);
+
+    if (_wasLongPressed) {
+      _wasLongPressed = false;
+      _currentAxis = null;
+      return;
+    }
 
     if (isCurrentGestureADrawGesture) {
       isCurrentGestureADrawGesture = false;
@@ -1132,6 +1182,7 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
 
   @override
   void dispose() {
+    _longPressTimer?.cancel();
     _controller.dispose();
     _scaleController.dispose();
     _innerFlingController.dispose();

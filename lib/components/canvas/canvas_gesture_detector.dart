@@ -23,6 +23,7 @@ class CanvasGestureDetector extends StatefulWidget {
     required this.filePath,
     required this.isDrawGesture,
     this.onInteractionEnd,
+    this.onLongPress,
     required this.onDrawStart,
     required this.onDrawUpdate,
     required this.onDrawEnd,
@@ -46,6 +47,10 @@ class CanvasGestureDetector extends StatefulWidget {
 
   final bool Function(ScaleStartDetails scaleDetails) isDrawGesture;
   final ValueChanged<ScaleEndDetails>? onInteractionEnd;
+
+  /// Called when a finger is held still at the given global position.
+  /// Returns whether this was handled.
+  final bool Function(Offset globalPosition)? onLongPress;
   final ValueChanged<ScaleStartDetails> onDrawStart;
   final ValueChanged<ScaleUpdateDetails> onDrawUpdate;
   final ValueChanged<ScaleEndDetails> onDrawEnd;
@@ -449,6 +454,43 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
     return leftover;
   }
 
+  /// When the stylus last touched or hovered over the screen.
+  DateTime? _lastStylusTime;
+
+  bool _onLongPress(Offset globalPosition) {
+    // This is probably the palm of the hand that's holding the stylus
+    final lastStylusTime = _lastStylusTime;
+    if (lastStylusTime != null &&
+        DateTime.now().difference(lastStylusTime) < const Duration(seconds: 1))
+      return false;
+
+    return widget.onLongPress?.call(globalPosition) ?? false;
+  }
+
+  /// Scrolls to the top of the content of an infinite [page].
+  void scrollToTopOfInfinitePage(EditorPage page) {
+    final pageBox = page.renderBox;
+    final canvasBox = context.findRenderObject() as RenderBox?;
+    if (pageBox != null && pageBox.attached && canvasBox != null) {
+      final topOfFrame = canvasBox
+          .globalToLocal(pageBox.localToGlobal(page.visibleRect.topLeft))
+          .dy;
+      if (topOfFrame < 0) {
+        // The top of the frame is off screen, so scroll the note too
+        widget._transformationController.value.leftTranslateByDouble(
+          0,
+          Editor.gapBetweenPages - topOfFrame,
+          0,
+          1,
+        );
+        widget._transformationController.notifyListenersPlease();
+      }
+    }
+
+    page.scrollNotifier.value = 0;
+    _saveViewStateAfterDelay();
+  }
+
   Timer? _saveViewStateTimer;
   late double _screenWidth;
   late final _lifecycleListener = AppLifecycleListener(
@@ -550,6 +592,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
     final isStylus =
         event.kind == PointerDeviceKind.stylus ||
         event.kind == PointerDeviceKind.invertedStylus;
+    if (isStylus) _lastStylusTime = DateTime.now();
     if (isStylus && event is PointerDownEvent) {
       _detectStylusButton(event);
     }
@@ -583,6 +626,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
 
   void _listenerPointerHoverEvent(PointerEvent event) {
     if (event.kind != .stylus && event.kind != .invertedStylus) return;
+    _lastStylusTime = DateTime.now();
 
     // Apparently flutter synthesizes a hover event on pointer down,
     // so these are used to detect when hovering ends
@@ -650,6 +694,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
                   onInteractionEnd: widget.onInteractionEnd,
                   onInnerPanStart: _onInnerPanStart,
                   onInnerPanUpdate: _onInnerPanUpdate,
+                  onLongPress: _onLongPress,
                   onDrawStart: widget.onDrawStart,
                   onDrawUpdate: widget.onDrawUpdate,
                   onDrawEnd: widget.onDrawEnd,

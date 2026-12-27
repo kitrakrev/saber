@@ -15,6 +15,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:saber/components/home/sort_button.dart';
 import 'package:saber/data/editor/note_view_state.dart';
 import 'package:saber/data/nextcloud/saber_syncer.dart';
+import 'package:saber/data/note_labels.dart';
 import 'package:saber/data/prefs.dart';
 import 'package:saber/i18n/strings.g.dart';
 import 'package:saber/pages/editor/editor.dart';
@@ -406,13 +407,7 @@ class FileManager {
     syncer.uploader.enqueueRel(toPath);
 
     _renameReferences(fromPath, toPath);
-    if (fromPath.endsWith(Editor.extension) &&
-        toPath.endsWith(Editor.extension)) {
-      NoteViewState.onNoteMoved(
-        fromPath.substring(0, fromPath.length - Editor.extension.length),
-        toPath.substring(0, toPath.length - Editor.extension.length),
-      );
-    }
+    _onNoteMoved(fromPath, toPath);
     broadcastFileWrite(FileOperationType.delete, fromPath);
     broadcastFileWrite(FileOperationType.write, toPath);
 
@@ -445,6 +440,18 @@ class FileManager {
     }
 
     return toPath;
+  }
+
+  /// Keeps the info that we store separately from the note.
+  static void _onNoteMoved(String fromPath, String toPath) {
+    for (final extension in const [Editor.extension, Editor.extensionOldJson]) {
+      if (!fromPath.endsWith(extension) || !toPath.endsWith(extension))
+        continue;
+      final from = fromPath.substring(0, fromPath.length - extension.length);
+      final to = toPath.substring(0, toPath.length - extension.length);
+      NoteViewState.onNoteMoved(from, to);
+      NoteLabels.onNoteMoved(from, to);
+    }
   }
 
   static Future deleteFile(
@@ -523,6 +530,10 @@ class FileManager {
 
     for (final child in children) {
       _renameReferences(directoryPath + child, newPath + child);
+      _onNoteMoved(
+        (directoryPath + child).replaceAll(Platform.pathSeparator, '/'),
+        (newPath + child).replaceAll(Platform.pathSeparator, '/'),
+      );
       broadcastFileWrite(FileOperationType.delete, directoryPath + child);
       broadcastFileWrite(FileOperationType.write, newPath + child);
     }

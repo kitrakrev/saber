@@ -375,6 +375,14 @@ class Stows {
     volatile: !_isOnMainIsolate,
   );
 
+  /// Favorites and tags. See [NoteLabels].
+  final noteLabels = PlainStow.json(
+    'noteLabels',
+    <String, dynamic>{},
+    fromJson: (Object json) => json as Map<String, dynamic>,
+    volatile: !_isOnMainIsolate,
+  );
+
   /// File paths that have been deleted locally
   final fileSyncAlreadyDeleted = PlainStow(
     'fileSyncAlreadyDeleted',

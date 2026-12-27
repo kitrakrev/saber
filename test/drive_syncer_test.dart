@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:saber/data/drive/drive_store.dart';
 import 'package:saber/data/drive/drive_syncer.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
+import 'package:saber/data/file_manager/recycle_bin.dart';
 import 'package:saber/data/flavor_config.dart';
+import 'package:saber/data/note_labels.dart';
 import 'package:saber/data/prefs.dart';
 
 class _FakeStore implements DriveStore {
@@ -82,6 +84,8 @@ void main() {
     stows.driveSyncEnabled.value = true;
     stows.driveSyncIndex.value = {};
     stows.noteViewStates.value = {};
+    stows.noteLabels.value = {};
+    RecycleBin.overrideDirectory = Directory('${dir.path}_bin');
     store = _FakeStore();
     syncer = DriveSyncer(store);
     // an unrelated note so neither side is ever empty
@@ -91,6 +95,8 @@ void main() {
   tearDown(() {
     DriveSyncer.openNotes.clear();
     dir.deleteSync(recursive: true);
+    final bin = RecycleBin.overrideDirectory!;
+    if (bin.existsSync()) bin.deleteSync(recursive: true);
   });
 
   test('uploads a note with its assets', () async {
@@ -189,5 +195,33 @@ void main() {
     };
     expect(stows.noteViewStates.value, expected);
     expect(jsonDecode(store.read('/.note_view_states.json')!), expected);
+  });
+
+  test('syncs labels, including removed ones', () async {
+    NoteLabels.setFavorite(['/other'], true);
+    await sync();
+    expect(store.read('/.note_labels.json'), contains('"f":true'));
+
+    // removed on another device
+    final later = DateTime.now().millisecondsSinceEpoch + 1000;
+    store.put('/.note_labels.json', '{"/other":{"t":$later}}');
+    await sync();
+    expect(NoteLabels.isFavorite('/other'), isFalse);
+  });
+
+  test('the recycle bin stays on this device, and restoring uploads', () async {
+    await write('/a.sbn2', 'v1');
+    await write('/a.sbn2.0', 'image');
+    await sync();
+    await RecycleBin.addNote('/a');
+    await sync();
+    expect(store.files.keys.where((path) => path.contains('/a')), isEmpty);
+    expect(read('/a.sbn2'), isNull);
+
+    await RecycleBin.restore((await RecycleBin.list()).single);
+    await sync();
+    expect(store.read('/a.sbn2'), 'v1');
+    expect(store.read('/a.sbn2.0'), 'image');
+    expect(read('/a.sbn2'), 'v1');
   });
 }

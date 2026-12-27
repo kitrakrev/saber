@@ -58,7 +58,8 @@ class _EditorPageManagerState extends State<EditorPageManager> {
         itemBuilder: (context, pageIndex) {
           final isEmptyLastPage =
               pageIndex == widget.coreInfo.pages.length - 1 &&
-              widget.coreInfo.pages[pageIndex].isEmpty;
+              widget.coreInfo.pages[pageIndex].isEmpty &&
+              !widget.coreInfo.pages[pageIndex].isInfinite;
           return InkWell(
             key: ValueKey(pageIndex),
             onTap: () => scrollToPage(pageIndex),

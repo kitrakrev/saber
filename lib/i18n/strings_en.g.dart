@@ -104,6 +104,8 @@ class Translations$home$en {
 	String get deleteNote => 'Delete note';
 
 	late final Translations$home$deleteNoteDialog$en deleteNoteDialog = Translations$home$deleteNoteDialog$en.internal(_root);
+	late final Translations$home$recycleBin$en recycleBin = Translations$home$recycleBin$en.internal(_root);
+	late final Translations$home$labels$en labels = Translations$home$labels$en.internal(_root);
 	late final Translations$home$renameFolder$en renameFolder = Translations$home$renameFolder$en.internal(_root);
 	late final Translations$home$deleteFolder$en deleteFolder = Translations$home$deleteFolder$en.internal(_root);
 	late final Translations$home$sort$en sort = Translations$home$sort$en.internal(_root);
@@ -515,6 +517,72 @@ class Translations$home$deleteNoteDialog$en {
 
 	/// en: 'Delete'
 	String get delete => 'Delete';
+}
+
+// Path: home.recycleBin
+class Translations$home$recycleBin$en {
+	Translations$home$recycleBin$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Recycle bin'
+	String get recycleBin => 'Recycle bin';
+
+	/// en: 'The recycle bin is empty'
+	String get noNotes => 'The recycle bin is empty';
+
+	/// en: 'You can restore it from the recycle bin for $days days.'
+	String explanation({required Object days}) => 'You can restore it from the recycle bin for ${days} days.';
+
+	/// en: 'This can't be undone.'
+	String get cannotBeUndone => 'This can\'t be undone.';
+
+	/// en: 'Restore'
+	String get restore => 'Restore';
+
+	/// en: 'Delete forever'
+	String get deleteForever => 'Delete forever';
+
+	/// en: 'Empty bin'
+	String get emptyBin => 'Empty bin';
+
+	/// en: '(one) {$n day left} (other) {$n days left}'
+	String daysLeft({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} day left',
+		other: '${n} days left',
+	);
+}
+
+// Path: home.labels
+class Translations$home$labels$en {
+	Translations$home$labels$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Favorites'
+	String get favorites => 'Favorites';
+
+	/// en: 'Add to favorites'
+	String get addFavorite => 'Add to favorites';
+
+	/// en: 'Remove from favorites'
+	String get removeFavorite => 'Remove from favorites';
+
+	/// en: 'Tags'
+	String get tags => 'Tags';
+
+	/// en: 'New tag'
+	String get newTag => 'New tag';
+
+	/// en: 'Save'
+	String get save => 'Save';
+
+	/// en: 'No matching notes'
+	String get noMatches => 'No matching notes';
 }
 
 // Path: home.renameFolder
@@ -1320,6 +1388,9 @@ class Translations$editor$menu$en {
 
 	/// en: 'Delete page'
 	String get deletePage => 'Delete page';
+
+	/// en: 'Go to top'
+	String get goToTop => 'Go to top';
 
 	/// en: 'Line height'
 	String get lineHeight => 'Line height';

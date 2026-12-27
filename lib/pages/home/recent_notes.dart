@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:saber/components/home/delete_note_button.dart';
 import 'package:saber/components/home/export_note_button.dart';
 import 'package:saber/components/home/home_layout_button.dart';
+import 'package:saber/components/home/label_buttons.dart';
 import 'package:saber/components/home/masonry_files.dart';
 import 'package:saber/components/home/move_note_button.dart';
 import 'package:saber/components/home/new_note_button.dart';
@@ -16,9 +17,11 @@ import 'package:saber/components/home/syncing_button.dart';
 import 'package:saber/components/home/welcome.dart';
 import 'package:saber/components/theming/saber_theme.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
+import 'package:saber/data/note_labels.dart';
 import 'package:saber/data/prefs.dart';
 import 'package:saber/data/routes.dart';
 import 'package:saber/i18n/strings.g.dart';
+import 'package:saber/pages/home/recycle_bin.dart';
 
 class const RecentPage({super.key}) extends StatefulHookWidget {
   @override
@@ -28,6 +31,9 @@ class const RecentPage({super.key}) extends StatefulHookWidget {
 class _RecentPageState extends State<RecentPage> {
   final List<String> filePaths = [];
   var failed = false;
+
+  var filterFavorite = false;
+  Set<String> filterTags = const {};
 
   final ValueNotifier<List<String>> selectedFiles = ValueNotifier([]);
 
@@ -114,6 +120,12 @@ class _RecentPageState extends State<RecentPage> {
     final platform = Theme.of(context).platform;
     final crossAxisCount = MediaQuery.sizeOf(context).width ~/ 300 + 1;
     useListenable(stows.homeLayout);
+    useListenable(stows.noteLabels);
+
+    final isFiltering = filterFavorite || filterTags.isNotEmpty;
+    final files = isFiltering
+        ? NoteLabels.find(favorite: filterFavorite, tags: filterTags)
+        : filePaths.toList();
 
     return Scaffold(
       body: CustomScrollView(
@@ -136,10 +148,37 @@ class _RecentPageState extends State<RecentPage> {
                   bottom: 16,
                 ),
               ),
-              actions: const [HomeLayoutButton(), SyncingButton()],
+              actions: const [
+                HomeLayoutButton(),
+                RecycleBinButton(),
+                SyncingButton(),
+              ],
             ),
           ),
-          if (failed) ...[
+          if (isFiltering ||
+              NoteLabels.hasFavorites ||
+              NoteLabels.allTags.isNotEmpty)
+            SliverToBoxAdapter(
+              child: LabelFilter(
+                favorite: filterFavorite,
+                tags: filterTags,
+                onChanged: ({required favorite, required tags}) => setState(() {
+                  filterFavorite = favorite;
+                  filterTags = tags;
+                  selectedFiles.value = [];
+                }),
+              ),
+            ),
+          if (isFiltering && files.isEmpty) ...[
+            SliverSafeArea(
+              sliver: SliverToBoxAdapter(
+                child: Padding(
+                  padding: const .all(32),
+                  child: Center(child: Text(t.home.labels.noMatches)),
+                ),
+              ),
+            ),
+          ] else if (failed && !isFiltering) ...[
             const SliverSafeArea(sliver: SliverToBoxAdapter(child: Welcome())),
           ] else ...[
             SliverSafeArea(
@@ -149,7 +188,7 @@ class _RecentPageState extends State<RecentPage> {
               ),
               sliver: MasonryFiles(
                 crossAxisCount: crossAxisCount,
-                files: [for (final filePath in filePaths) filePath],
+                files: files,
                 selectedFiles: selectedFiles,
               ),
             ),
@@ -169,6 +208,14 @@ class _RecentPageState extends State<RecentPage> {
                       : selectedFiles.value.first,
                   unselectNotes: () => selectedFiles.value = [],
                 ),
+              ),
+              FavoriteNoteButton(
+                files: selectedFiles.value,
+                unselectNotes: () => selectedFiles.value = [],
+              ),
+              TagNoteButton(
+                files: selectedFiles.value,
+                unselectNotes: () => selectedFiles.value = [],
               ),
               MoveNoteButton(
                 filesToMove: selectedFiles.value,
