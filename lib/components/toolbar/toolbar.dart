@@ -27,6 +27,7 @@ import 'package:saber/data/tools/laser_pointer.dart';
 import 'package:saber/data/tools/pen.dart';
 import 'package:saber/data/tools/pencil.dart';
 import 'package:saber/data/tools/select.dart';
+import 'package:saber/data/tools/text_select.dart';
 import 'package:saber/i18n/strings.g.dart';
 
 class Toolbar extends StatefulWidget {
@@ -427,6 +428,17 @@ class _ToolbarState extends State<Toolbar> {
                         ]
                       : null,
                 ),
+              ),
+              ToolbarIconButton(
+                tooltip: t.editor.toolbar.selectText,
+                selected: widget.currentTool is TextSelect,
+                enabled: true, // even in read-only mode
+                onPressed: () {
+                  toolOptionsType.value = .hide;
+                  widget.setTool(TextSelect.currentTextSelect);
+                },
+                padding: buttonPadding,
+                child: const Icon(Symbols.text_select_start),
               ),
               ToolbarIconButton(
                 tooltip: t.editor.pens.laserPointer,

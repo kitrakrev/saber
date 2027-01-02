@@ -24,6 +24,8 @@ class CanvasGestureDetector extends StatefulWidget {
     required this.isDrawGesture,
     this.onInteractionEnd,
     this.onLongPress,
+    this.onLongPressUpdate,
+    this.onTap,
     required this.onDrawStart,
     required this.onDrawUpdate,
     required this.onDrawEnd,
@@ -51,6 +53,12 @@ class CanvasGestureDetector extends StatefulWidget {
   /// Called when a finger is held still at the given global position.
   /// Returns whether this was handled.
   final bool Function(Offset globalPosition)? onLongPress;
+
+  /// Called when the finger moves after [onLongPress] was handled.
+  final ValueChanged<Offset>? onLongPressUpdate;
+
+  /// Called when a finger taps the canvas without drawing on it.
+  final ValueChanged<Offset>? onTap;
   final ValueChanged<ScaleStartDetails> onDrawStart;
   final ValueChanged<ScaleUpdateDetails> onDrawUpdate;
   final ValueChanged<ScaleEndDetails> onDrawEnd;
@@ -457,14 +465,23 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
   /// When the stylus last touched or hovered over the screen.
   DateTime? _lastStylusTime;
 
-  bool _onLongPress(Offset globalPosition) {
-    // This is probably the palm of the hand that's holding the stylus
+  /// If so, a touch is probably from the palm of the hand
+  /// that's holding the stylus.
+  bool get _isNearStylusActivity {
     final lastStylusTime = _lastStylusTime;
-    if (lastStylusTime != null &&
-        DateTime.now().difference(lastStylusTime) < const Duration(seconds: 1))
-      return false;
+    return lastStylusTime != null &&
+        DateTime.now().difference(lastStylusTime) < const Duration(seconds: 1);
+  }
+
+  bool _onLongPress(Offset globalPosition) {
+    if (_isNearStylusActivity) return false;
 
     return widget.onLongPress?.call(globalPosition) ?? false;
+  }
+
+  void _onTap(Offset globalPosition) {
+    if (_isNearStylusActivity) return;
+    widget.onTap?.call(globalPosition);
   }
 
   /// Scrolls to the top of the content of an infinite [page].
@@ -695,6 +712,8 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
                   onInnerPanStart: _onInnerPanStart,
                   onInnerPanUpdate: _onInnerPanUpdate,
                   onLongPress: _onLongPress,
+                  onLongPressUpdate: widget.onLongPressUpdate,
+                  onTap: _onTap,
                   onDrawStart: widget.onDrawStart,
                   onDrawUpdate: widget.onDrawUpdate,
                   onDrawEnd: widget.onDrawEnd,

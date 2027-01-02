@@ -299,6 +299,7 @@ editor:
   toolbar:
     toggleColors: Toggle colors (Ctrl C)
     select: Select
+    selectText: Select text
     toggleEraser: Toggle eraser (Ctrl E)
     photo: Images
     text: Text
@@ -354,6 +355,35 @@ editor:
   selectionBar:
     delete: Delete
     duplicate: Duplicate
+  bookmarks:
+    bookmarks: Bookmarks
+    pages: Pages
+    goToPage: Go to page
+    invalidPage: Enter a number from 1 to $totalPages
+    page: Page $page
+    name: Name (optional)
+    save: Save
+    remove: Remove
+    cancel: Cancel
+    empty: Bookmark a page to find it here
+  textSelection:
+    highlight: Highlight
+    lookUp: Look up
+    copy: Copy
+    copied: Copied
+    pageOptions: Page options
+    close: Close
+    noText: There's no text to select here
+  dictionary:
+    dictionary: Dictionary
+    hint: Look up a word
+    notFound: No definition found
+    searchWeb: Search the web
+    error: Couldn't open the dictionary
+    noun: noun
+    verb: verb
+    adjective: adjective
+    adverb: adverb
   menu:
     clearPage: Clear page $page/$totalPages
     clearAllPages: Clear all pages
@@ -362,6 +392,11 @@ editor:
     duplicatePage: Duplicate page
     deletePage: Delete page
     goToTop: Go to top
+    addTitle: Add title
+    editTitle: Edit title
+    title: Title
+    addBookmark: Add bookmark
+    editBookmark: Edit bookmark
     lineHeight: Line height
     lineHeightDescription: Also controls the text size for typed notes
     lineThickness: Line thickness

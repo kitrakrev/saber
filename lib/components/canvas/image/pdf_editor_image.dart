@@ -142,6 +142,27 @@ class PdfEditorImage extends EditorImage {
     await _pdfDocument.value!.pages[pdfPage].ensureLoaded();
   }
 
+  /// The page of the PDF that's shown, or null if it can't be loaded.
+  Future<PdfPage?> loadPdfPage() async {
+    // Load a separate reference, because [_pdfDocument] may not be set yet
+    final document = await assetCache.pdfDocumentCache.load(
+      pdfFile?.path ?? 'inline_pdf_$id.pdf',
+      pdfBytes: pdfBytes,
+    );
+    if (pdfPage >= document.pages.length) return null;
+    if (!document.pages[pdfPage].isLoaded) {
+      // Only the first page is loaded when the document is opened, and
+      // [PdfPage.ensureLoaded] waits for a page without loading it.
+      await document.loadPagesProgressively<void>(
+        startPageNumber: pdfPage + 1,
+        loadUnitDuration: .zero,
+        onPageLoadProgress: (_, _, _) => !document.pages[pdfPage].isLoaded,
+      );
+    }
+    final page = document.pages[pdfPage];
+    return page.isLoaded ? page : null;
+  }
+
   @override
   Future<void> loadIn() async => await super.loadIn();
 

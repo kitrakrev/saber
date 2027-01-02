@@ -313,6 +313,9 @@ class Translations$editor$en {
 	late final Translations$editor$colors$en colors = Translations$editor$colors$en.internal(_root);
 	late final Translations$editor$imageOptions$en imageOptions = Translations$editor$imageOptions$en.internal(_root);
 	late final Translations$editor$selectionBar$en selectionBar = Translations$editor$selectionBar$en.internal(_root);
+	late final Translations$editor$bookmarks$en bookmarks = Translations$editor$bookmarks$en.internal(_root);
+	late final Translations$editor$textSelection$en textSelection = Translations$editor$textSelection$en.internal(_root);
+	late final Translations$editor$dictionary$en dictionary = Translations$editor$dictionary$en.internal(_root);
 	late final Translations$editor$menu$en menu = Translations$editor$menu$en.internal(_root);
 	late final Translations$editor$photoPdfError$en photoPdfError = Translations$editor$photoPdfError$en.internal(_root);
 	late final Translations$editor$readOnlyBanner$en readOnlyBanner = Translations$editor$readOnlyBanner$en.internal(_root);
@@ -1167,6 +1170,9 @@ class Translations$editor$toolbar$en {
 	/// en: 'Select'
 	String get select => 'Select';
 
+	/// en: 'Select text'
+	String get selectText => 'Select text';
+
 	/// en: 'Toggle eraser (Ctrl E)'
 	String get toggleEraser => 'Toggle eraser (Ctrl E)';
 
@@ -1363,6 +1369,111 @@ class Translations$editor$selectionBar$en {
 	String get duplicate => 'Duplicate';
 }
 
+// Path: editor.bookmarks
+class Translations$editor$bookmarks$en {
+	Translations$editor$bookmarks$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Bookmarks'
+	String get bookmarks => 'Bookmarks';
+
+	/// en: 'Pages'
+	String get pages => 'Pages';
+
+	/// en: 'Go to page'
+	String get goToPage => 'Go to page';
+
+	/// en: 'Enter a number from 1 to $totalPages'
+	String invalidPage({required Object totalPages}) => 'Enter a number from 1 to ${totalPages}';
+
+	/// en: 'Page $page'
+	String page({required Object page}) => 'Page ${page}';
+
+	/// en: 'Name (optional)'
+	String get name => 'Name (optional)';
+
+	/// en: 'Save'
+	String get save => 'Save';
+
+	/// en: 'Remove'
+	String get remove => 'Remove';
+
+	/// en: 'Cancel'
+	String get cancel => 'Cancel';
+
+	/// en: 'Bookmark a page to find it here'
+	String get empty => 'Bookmark a page to find it here';
+}
+
+// Path: editor.textSelection
+class Translations$editor$textSelection$en {
+	Translations$editor$textSelection$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Highlight'
+	String get highlight => 'Highlight';
+
+	/// en: 'Look up'
+	String get lookUp => 'Look up';
+
+	/// en: 'Copy'
+	String get copy => 'Copy';
+
+	/// en: 'Copied'
+	String get copied => 'Copied';
+
+	/// en: 'Page options'
+	String get pageOptions => 'Page options';
+
+	/// en: 'Close'
+	String get close => 'Close';
+
+	/// en: 'There's no text to select here'
+	String get noText => 'There\'s no text to select here';
+}
+
+// Path: editor.dictionary
+class Translations$editor$dictionary$en {
+	Translations$editor$dictionary$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Dictionary'
+	String get dictionary => 'Dictionary';
+
+	/// en: 'Look up a word'
+	String get hint => 'Look up a word';
+
+	/// en: 'No definition found'
+	String get notFound => 'No definition found';
+
+	/// en: 'Search the web'
+	String get searchWeb => 'Search the web';
+
+	/// en: 'Couldn't open the dictionary'
+	String get error => 'Couldn\'t open the dictionary';
+
+	/// en: 'noun'
+	String get noun => 'noun';
+
+	/// en: 'verb'
+	String get verb => 'verb';
+
+	/// en: 'adjective'
+	String get adjective => 'adjective';
+
+	/// en: 'adverb'
+	String get adverb => 'adverb';
+}
+
 // Path: editor.menu
 class Translations$editor$menu$en {
 	Translations$editor$menu$en.internal(this._root);
@@ -1391,6 +1502,21 @@ class Translations$editor$menu$en {
 
 	/// en: 'Go to top'
 	String get goToTop => 'Go to top';
+
+	/// en: 'Add title'
+	String get addTitle => 'Add title';
+
+	/// en: 'Edit title'
+	String get editTitle => 'Edit title';
+
+	/// en: 'Title'
+	String get title => 'Title';
+
+	/// en: 'Add bookmark'
+	String get addBookmark => 'Add bookmark';
+
+	/// en: 'Edit bookmark'
+	String get editBookmark => 'Edit bookmark';
 
 	/// en: 'Line height'
 	String get lineHeight => 'Line height';

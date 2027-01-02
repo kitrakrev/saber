@@ -44,6 +44,8 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.onInnerPanStart,
     this.onInnerPanUpdate,
     this.onLongPress,
+    this.onLongPressUpdate,
+    this.onTap,
     this.onDrawEnd,
     this.onDrawStart,
     this.onDrawUpdate,
@@ -94,6 +96,8 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.onInnerPanStart,
     this.onInnerPanUpdate,
     this.onLongPress,
+    this.onLongPressUpdate,
+    this.onTap,
     this.onDrawEnd,
     this.onDrawStart,
     this.onDrawUpdate,
@@ -360,6 +364,12 @@ class InteractiveCanvasViewer extends StatefulWidget {
   /// Returns whether this was handled, in which case the rest of the gesture
   /// is ignored: [onDrawEnd] won't be called even if [onDrawStart] was.
   final bool Function(Offset globalPosition)? onLongPress;
+
+  /// Called when the finger moves after [onLongPress] was handled.
+  final ValueChanged<Offset>? onLongPressUpdate;
+
+  /// Called when a finger taps the canvas without drawing on it.
+  final ValueChanged<Offset>? onTap;
 
   /// A [TransformationController] for the transformation performed on the
   /// child.
@@ -766,11 +776,15 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   Offset _longPressPosition = Offset.zero;
   bool _wasLongPressed = false;
 
+  /// Whether the current gesture could still turn out to be a tap.
+  bool _maybeTap = false;
+
   /// Whether there were still fingers on the screen after the last gesture,
   /// e.g. when lifting one finger after zooming.
   bool _hasLeftoverPointers = false;
 
   void _onLongPress() {
+    _maybeTap = false;
     if (!(widget.onLongPress?.call(_longPressPosition) ?? false)) return;
     _wasLongPressed = true;
     isCurrentGestureADrawGesture = false;
@@ -781,11 +795,17 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   void _onScaleStart(ScaleStartDetails details) {
     _longPressTimer?.cancel();
     _wasLongPressed = false;
+    _maybeTap = false;
     if (details.pointerCount == 1 &&
         details.kind == PointerDeviceKind.touch &&
         !_hasLeftoverPointers) {
       _longPressPosition = details.focalPoint;
       _longPressTimer = Timer(kLongPressTimeout, _onLongPress);
+      // Otherwise, this touch just stops the scrolling
+      _maybeTap =
+          !_controller.isAnimating &&
+          !_scaleController.isAnimating &&
+          !_innerFlingController.isAnimating;
     }
 
     _innerFlingController.stop();
@@ -821,12 +841,18 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   // Handle an update to an ongoing gesture. All of pan, scale, and rotate are
   // handled with GestureDetector's scale gesture.
   void _onScaleUpdate(ScaleUpdateDetails details) {
-    if (_wasLongPressed) return;
+    if (_wasLongPressed) {
+      if (details.pointerCount == 1)
+        widget.onLongPressUpdate?.call(details.focalPoint);
+      return;
+    }
     // Be stricter when drawing, so that small handwriting isn't interrupted
     final slop = isCurrentGestureADrawGesture ? kTouchSlop / 3 : kTouchSlop;
     if (details.pointerCount > 1 ||
-        (details.focalPoint - _longPressPosition).distance > slop)
+        (details.focalPoint - _longPressPosition).distance > slop) {
       _longPressTimer?.cancel();
+      _maybeTap = false;
+    }
 
     final double scale = _transformer.value.getMaxScaleOnAxis();
     _scaleAnimationFocalPoint = details.localFocalPoint;
@@ -943,6 +969,11 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     if (isCurrentGestureADrawGesture) {
       isCurrentGestureADrawGesture = false;
       return widget.onDrawEnd?.call(details);
+    }
+
+    if (_maybeTap) {
+      _maybeTap = false;
+      widget.onTap?.call(_longPressPosition);
     }
 
     _scaleStart = null;

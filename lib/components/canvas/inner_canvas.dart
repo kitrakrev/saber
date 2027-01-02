@@ -100,7 +100,9 @@ class _InnerCanvasState extends State<InnerCanvas> {
               showCursor: true,
               keyboardAppearance: invert ? .dark : .light,
               padding: .only(
-                top: widget.coreInfo.lineHeight * 1.2,
+                top:
+                    widget.coreInfo.lineHeight * 1.2 +
+                    page.titleHeight(lineHeight: widget.coreInfo.lineHeight),
                 left: widget.coreInfo.lineHeight * 0.5,
                 right: widget.coreInfo.lineHeight * 0.5,
                 bottom: widget.coreInfo.lineHeight * 0.5,
@@ -144,6 +146,7 @@ class _InnerCanvasState extends State<InnerCanvas> {
           currentSelection: widget.currentSelection,
           primaryColor: primaryColor,
           page: page,
+          lineHeight: widget.coreInfo.lineHeight,
           showPageIndicator: widget.showPageIndicator,
           pageIndex: widget.pageIndex,
           totalPages: widget.coreInfo.pages.length,

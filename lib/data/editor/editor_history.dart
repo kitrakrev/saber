@@ -265,6 +265,25 @@ class const HistoricColorChange({
   );
 }
 
+/// The title of a [page] was changed.
+class const HistoricTitleChange({
+  required final EditorPage page,
+  required final Change<String?> change,
+}) extends Historic {
+  @override
+  HistoricTitleChange reverse() => .new(page: page, change: change.reverse());
+}
+
+/// The bookmark of a [page] was added, renamed or removed.
+class const HistoricBookmarkChange({
+  required final EditorPage page,
+  required final Change<String?> change,
+}) extends Historic {
+  @override
+  HistoricBookmarkChange reverse() =>
+      .new(page: page, change: change.reverse());
+}
+
 /// A page's background pattern was changed.
 class const HistoricBackgroundPatternChange({
   required final int pageIndex,

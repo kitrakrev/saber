@@ -108,7 +108,25 @@ class EditorPage extends ChangeNotifier implements HasSize {
 
   EditorImage? backgroundImage;
 
+  /// The title of this page, which is empty until the user fills it in.
+  /// This is null if the page doesn't have any space for a title.
+  String? title;
+
+  /// How much space there is for the [title] at the top of the page.
+  /// This is a whole number of lines, to line up with the background.
+  double titleHeight({required int lineHeight}) =>
+      title == null ? 0 : (100 / lineHeight).ceil() * lineHeight.toDouble();
+
+  /// The name of this page's bookmark, or null if it isn't bookmarked.
+  /// This is empty if the bookmark doesn't have a name.
+  String? bookmark;
+
+  /// The areas of this page where text is currently selected.
+  List<Rect> selectedTextRects = const [];
+
   bool get isEmpty =>
+      bookmark == null &&
+      (title ?? '').isEmpty &&
       strokes.isEmpty &&
       images.isEmpty &&
       quill.controller.document.isEmpty() &&
@@ -144,7 +162,8 @@ class EditorPage extends ChangeNotifier implements HasSize {
 
   /// The maximum y value of any stroke, image, or text.
   double _contentBottom({int lineHeight = 40}) {
-    double maxY = 0;
+    final titleHeight = this.titleHeight(lineHeight: lineHeight);
+    double maxY = (title ?? '').isEmpty ? 0 : titleHeight;
     for (final stroke in strokes) {
       maxY = max(maxY, stroke.maxY);
     }
@@ -157,7 +176,10 @@ class EditorPage extends ChangeNotifier implements HasSize {
           .toPlainText()
           .split('\n')
           .length;
-      maxY = max(maxY, linesOfText * lineHeight * 1.5); // ×1.5 fudge factor
+      maxY = max(
+        maxY,
+        titleHeight + linesOfText * lineHeight * 1.5, // ×1.5 fudge factor
+      );
     }
     return maxY;
   }
@@ -180,6 +202,8 @@ class EditorPage extends ChangeNotifier implements HasSize {
     List<EditorImage>? images,
     QuillStruct? quill,
     this.backgroundImage,
+    this.title,
+    this.bookmark,
     this.isInfinite = false,
   }) : assert(
          (size == null) || (width == null && height == null),
@@ -208,6 +232,8 @@ class EditorPage extends ChangeNotifier implements HasSize {
     return EditorPage(
       size: size,
       isInfinite: json['inf'] == true,
+      title: json['ti'] as String?,
+      bookmark: json['bm'] as String?,
       strokes: parseStrokesJson(
         json['s'] as List?,
         page: HasSize(size),
@@ -247,6 +273,8 @@ class EditorPage extends ChangeNotifier implements HasSize {
     'w': size.width,
     'h': size.height,
     if (isInfinite) 'inf': true,
+    'ti': ?title,
+    'bm': ?bookmark,
     if (strokes.isNotEmpty)
       's': strokes.map((stroke) => stroke.toJson()).toList(),
     if (images.isNotEmpty)
@@ -399,6 +427,7 @@ class EditorPage extends ChangeNotifier implements HasSize {
   }) => EditorPage(
     size: size ?? this.size,
     isInfinite: isInfinite,
+    title: title,
     strokes: strokes ?? this.strokes,
     images: images ?? this.images,
     quill: quill ?? this.quill,

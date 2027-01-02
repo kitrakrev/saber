@@ -116,6 +116,9 @@ Future<void> appRunner(List<String> args) async {
       final license = await rootBundle.loadString(licenseFile);
       yield LicenseEntryWithLineBreaks(const ['google_fonts'], license);
     }
+    yield LicenseEntryWithLineBreaks(const [
+      'WordNet',
+    ], await rootBundle.loadString('assets/dictionary/LICENSE.txt'));
   });
 
   HttpOverrides.global = NcHttpOverrides();

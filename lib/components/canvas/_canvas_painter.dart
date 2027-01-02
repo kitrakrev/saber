@@ -25,6 +25,7 @@ class CanvasPainter extends CustomPainter {
     required this.currentSelection,
     required this.primaryColor,
     required this.page,
+    required this.lineHeight,
     required this.showPageIndicator,
     required this.pageIndex,
     required this.totalPages,
@@ -39,6 +40,7 @@ class CanvasPainter extends CustomPainter {
   final SelectResult? currentSelection;
   final Color primaryColor;
   final EditorPage page;
+  final int lineHeight;
   final bool showPageIndicator;
   final int pageIndex;
   final int totalPages;
@@ -49,12 +51,15 @@ class CanvasPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final canvasRect = Offset.zero & size;
 
+    _drawTitle(canvas, size);
     _drawHighlighterStrokes(canvas, canvasRect);
     _drawNonHighlighterStrokes(canvas);
     for (final stroke in laserStrokes) _drawLaserStroke(canvas, stroke);
     _drawCurrentStroke(canvas);
     _drawDetectedShape(canvas);
     _drawSelection(canvas);
+    _drawSelectedText(canvas);
+    _drawBookmark(canvas, size);
     _drawPageIndicator(canvas, size);
   }
 
@@ -71,6 +76,7 @@ class CanvasPainter extends CustomPainter {
         currentSelection != oldDelegate.currentSelection ||
         primaryColor != oldDelegate.primaryColor ||
         page != oldDelegate.page ||
+        lineHeight != oldDelegate.lineHeight ||
         showPageIndicator != oldDelegate.showPageIndicator ||
         pageIndex != oldDelegate.pageIndex ||
         totalPages != oldDelegate.totalPages ||
@@ -247,6 +253,56 @@ class CanvasPainter extends CustomPainter {
         ..color = primaryColor
         ..strokeWidth = 3
         ..style = .stroke,
+    );
+  }
+
+  void _drawTitle(Canvas canvas, Size pageSize) {
+    final title = page.title ?? '';
+    if (title.isEmpty) return;
+
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: title,
+        style: TextStyle(
+          color: Colors.black.withInversion(invert),
+          fontSize: 48,
+          fontWeight: .bold,
+          fontFamily: defaultTextStyle.fontFamily,
+          fontFamilyFallback: defaultTextStyle.fontFamilyFallback,
+        ),
+      ),
+      textDirection: .ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    );
+    // Leave some space for the bookmark
+    final left = lineHeight * 0.5;
+    textPainter.layout(maxWidth: max(0, pageSize.width - left - 100));
+    final top =
+        (page.titleHeight(lineHeight: lineHeight) - textPainter.height) / 2;
+    textPainter.paint(canvas, Offset(left, max(0, top)));
+    textPainter.dispose();
+  }
+
+  void _drawSelectedText(Canvas canvas) {
+    final paint = Paint()..color = primaryColor.withValues(alpha: 0.3);
+    for (final rect in page.selectedTextRects) canvas.drawRect(rect, paint);
+  }
+
+  /// Draws a ribbon at the top of the page if it's bookmarked.
+  void _drawBookmark(Canvas canvas, Size pageSize) {
+    if (!showPageIndicator || page.bookmark == null) return;
+    const width = 36.0, height = 60.0;
+    final left = pageSize.width - width - 40;
+    canvas.drawPath(
+      Path()
+        ..moveTo(left, 0)
+        ..lineTo(left + width, 0)
+        ..lineTo(left + width, height)
+        ..lineTo(left + width / 2, height - width / 2)
+        ..lineTo(left, height)
+        ..close(),
+      Paint()..color = primaryColor.withValues(alpha: 0.8),
     );
   }
 

@@ -27,14 +27,19 @@ import 'package:saber/components/theming/adaptive_alert_dialog.dart';
 import 'package:saber/components/theming/adaptive_icon.dart';
 import 'package:saber/components/theming/dynamic_material_app.dart';
 import 'package:saber/components/theming/saber_theme.dart';
+import 'package:saber/components/toolbar/dictionary_sheet.dart';
 import 'package:saber/components/toolbar/editor_bottom_sheet.dart';
 import 'package:saber/components/toolbar/editor_page_manager.dart';
+import 'package:saber/components/toolbar/page_number_button.dart';
+import 'package:saber/components/toolbar/page_text_dialog.dart';
+import 'package:saber/components/toolbar/text_selection_bar.dart';
 import 'package:saber/components/toolbar/toolbar.dart';
 import 'package:saber/data/drive/drive_syncer.dart';
 import 'package:saber/data/editor/editor_core_info.dart';
 import 'package:saber/data/editor/editor_exporter.dart';
 import 'package:saber/data/editor/editor_history.dart';
 import 'package:saber/data/editor/page.dart';
+import 'package:saber/data/editor/page_text.dart';
 import 'package:saber/data/extensions/change_notifier_extensions.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
@@ -48,6 +53,7 @@ import 'package:saber/data/tools/pen.dart';
 import 'package:saber/data/tools/pencil.dart';
 import 'package:saber/data/tools/select.dart';
 import 'package:saber/data/tools/shape_pen.dart';
+import 'package:saber/data/tools/text_select.dart';
 import 'package:saber/i18n/strings.g.dart';
 import 'package:saber/pages/home/whiteboard.dart';
 import 'package:sbn/change.dart';
@@ -152,11 +158,14 @@ class EditorState extends State<Editor> {
         return Tool.textEditing;
       case .laserPointer:
         return LaserPointer.currentLaserPointer;
+      case .textSelect:
+        return TextSelect.currentTextSelect;
     }
   }();
   Tool get currentTool => _currentTool;
   set currentTool(Tool tool) {
     _currentTool = tool;
+    _clearTextSelection();
     if (tool is! Eraser) _lastNonEraserTool = tool;
     stows.lastTool.value = tool.toolId;
   }
@@ -477,6 +486,14 @@ class EditorState extends State<Editor> {
         final quill = coreInfo.pages[historic.pageIndex].quill;
         quill.controller.redo();
 
+      case (final HistoricTitleChange historic):
+        historic.page.title = historic.change.previous;
+        historic.page.redrawStrokes();
+
+      case (final HistoricBookmarkChange historic):
+        historic.page.bookmark = historic.change.previous;
+        historic.page.redrawStrokes();
+
       case (final HistoricColorChange historic):
         for (final entry in historic.colorChanges.entries) {
           entry.key.color = entry.value.previous;
@@ -602,7 +619,11 @@ class EditorState extends State<Editor> {
       }
     } else if (currentTool is LaserPointer) {
       (currentTool as LaserPointer).onDragStart(position, page, dragPageIndex!);
+    } else if (currentTool is TextSelect) {
+      history.canRedo = _canRedoBeforeDraw!; // this doesn't affect history
+      unawaited(_selectText(page, position));
     }
+    if (currentTool is! TextSelect) _clearTextSelection();
 
     previousPosition = position;
     moveOffset = .zero;
@@ -727,6 +748,8 @@ class EditorState extends State<Editor> {
     } else if (currentTool is LaserPointer) {
       (currentTool as LaserPointer).onDragUpdate(position);
       page.redrawStrokes();
+    } else if (currentTool is TextSelect) {
+      _extendTextSelection(details.focalPoint);
     }
     previousPosition = position;
     moveOffset += offset;
@@ -875,6 +898,8 @@ class EditorState extends State<Editor> {
           },
         );
         if (newStroke != null) page.laserStrokes.add(newStroke);
+      } else if (currentTool is TextSelect) {
+        shouldSave = false;
       }
     });
 
@@ -915,21 +940,225 @@ class EditorState extends State<Editor> {
     final pageIndex = onWhichPageIsFocalPoint(globalPosition);
     if (pageIndex == null) return false;
     final page = coreInfo.pages[pageIndex];
-    if (coreInfo.readOnly && !page.isInfinite) return false;
+    final position = page.renderBox!.globalToLocal(globalPosition);
 
     final select = Select.currentSelect;
     if (currentTool is Select &&
         select.doneSelecting &&
         select.selectResult.pageIndex == pageIndex &&
-        select.selectResult.path.contains(
-          page.renderBox!.globalToLocal(globalPosition),
-        ))
+        select.selectResult.path.contains(position))
       return false; // about to drag the selection
 
     _cancelDrawing();
     unawaited(Feedback.forLongPress(context));
-    unawaited(_showPageMenu(page, globalPosition));
+    if (PageText.findPdf(page, position) != null) {
+      unawaited(
+        _selectText(
+          page,
+          position,
+          mustBeNearby: true,
+          onNothingFound: () => _showPageMenu(page, globalPosition),
+        ),
+      );
+    } else {
+      unawaited(_showPageMenu(page, globalPosition));
+    }
     return true;
+  }
+
+  PageTextSelection? _textSelection;
+
+  /// Whether the text is being selected in the bottom half of the screen.
+  var _isTextSelectionNearBottom = false;
+
+  /// Incremented whenever the previous selection is no longer relevant.
+  var _textSelectionId = 0;
+
+  /// Where the finger or pen has moved to while the text was still loading.
+  Offset? _pendingTextSelectionEnd;
+
+  /// Selects the word at [position] on the [page].
+  Future<void> _selectText(
+    EditorPage page,
+    Offset position, {
+    bool mustBeNearby = false,
+    VoidCallback? onNothingFound,
+  }) async {
+    _clearTextSelection();
+    final id = _textSelectionId;
+
+    PageText? pageText;
+    try {
+      pageText = await PageText.load(page, position);
+    } catch (e, st) {
+      log.severe('Failed to load the text of a PDF', e, st);
+    }
+    if (!mounted || id != _textSelectionId) return;
+
+    final index = mustBeNearby
+        ? pageText?.charAt(position)
+        : pageText?.nearestChar(position);
+    if (pageText == null || index == null) {
+      if (onNothingFound != null) {
+        onNothingFound();
+      } else {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(content: Text(t.editor.textSelection.noText)),
+          );
+      }
+      return;
+    }
+
+    _textSelection = PageTextSelection(
+      page: page,
+      pageText: pageText,
+      index: index,
+    );
+    final globalPosition =
+        _pendingTextSelectionEnd ?? page.renderBox?.localToGlobal(position);
+    if (globalPosition != null) _extendTextSelection(globalPosition);
+  }
+
+  /// Selects everything between the first word and [globalPosition].
+  void _extendTextSelection(Offset globalPosition) {
+    final selection = _textSelection;
+    if (selection == null) {
+      _pendingTextSelectionEnd = globalPosition;
+      return;
+    }
+    final renderBox = selection.page.renderBox;
+    if (renderBox == null) return;
+    setState(() {
+      _isTextSelectionNearBottom =
+          globalPosition.dy > MediaQuery.sizeOf(context).height / 2;
+      selection.extendTo(renderBox.globalToLocal(globalPosition));
+      selection.page
+        ..selectedTextRects = selection.rects
+        ..redrawStrokes();
+    });
+  }
+
+  void _clearTextSelection() {
+    _textSelectionId++;
+    _pendingTextSelectionEnd = null;
+    final selection = _textSelection;
+    if (selection == null) return;
+    _textSelection = null;
+    selection.page
+      ..selectedTextRects = const []
+      ..redrawStrokes();
+    if (mounted) setState(() {});
+  }
+
+  void _highlightSelectedText() {
+    final selection = _textSelection;
+    if (selection == null || coreInfo.readOnly) return;
+    final page = selection.page;
+    final pageIndex = coreInfo.pages.indexOf(page);
+    _clearTextSelection();
+    if (pageIndex < 0) return;
+
+    final strokes = selection.toHighlight(
+      color: Highlighter.currentHighlighter.color,
+      pageIndex: pageIndex,
+    );
+    if (strokes.isEmpty) return;
+    setState(() {
+      createPage(pageIndex);
+      strokes.forEach(page.insertStroke);
+      history.recordChange(HistoricAdd(strokes: strokes, images: []));
+    });
+    page.redrawStrokes();
+    autosaveAfterDelay();
+  }
+
+  Widget _buildTextSelectionBar(
+    PageTextSelection selection,
+  ) => TextSelectionBar(
+    text: selection.text,
+    highlight: coreInfo.readOnly ? null : _highlightSelectedText,
+    lookUp: () => showDictionary(context, word: selection.text),
+    copy: () {
+      Clipboard.setData(ClipboardData(text: selection.text));
+      _clearTextSelection();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(t.editor.textSelection.copied)));
+    },
+    showPageOptions: () {
+      final box = context.findRenderObject() as RenderBox;
+      _clearTextSelection();
+      _showPageMenu(selection.page, box.localToGlobal(box.size.center(.zero)));
+    },
+    close: _clearTextSelection,
+  );
+
+  /// Edits the title if it was tapped, and unselects any text.
+  void onTap(Offset globalPosition) {
+    if (_textSelection != null) return _clearTextSelection();
+
+    final pageIndex = onWhichPageIsFocalPoint(globalPosition);
+    if (pageIndex == null) return;
+    final page = coreInfo.pages[pageIndex];
+    final y = page.renderBox!.globalToLocal(globalPosition).dy;
+    if (y < page.titleHeight(lineHeight: coreInfo.lineHeight))
+      unawaited(editPageTitle(page));
+  }
+
+  Future<void> editPageTitle(EditorPage page) async {
+    if (coreInfo.readOnly) return;
+    final result = await showPageTextDialog(
+      context,
+      title: (page.title ?? '').isEmpty
+          ? t.editor.menu.addTitle
+          : t.editor.menu.editTitle,
+      label: t.editor.menu.title,
+      initialText: page.title ?? '',
+    );
+    final title = result?.text;
+    if (title == null || title == page.title || !mounted) return;
+    history.recordChange(
+      HistoricTitleChange(
+        page: page,
+        change: Change(previous: page.title, current: title),
+      ),
+    );
+    setState(() {
+      page.title = title;
+      final pageIndex = coreInfo.pages.indexOf(page);
+      if (pageIndex >= 0) createPage(pageIndex);
+    });
+    page.redrawStrokes();
+    autosaveAfterDelay();
+  }
+
+  /// Adds, renames or removes the bookmark of a [page].
+  Future<void> editBookmark(EditorPage page) async {
+    if (coreInfo.readOnly) return;
+    final result = await showPageTextDialog(
+      context,
+      title: page.bookmark == null
+          ? t.editor.menu.addBookmark
+          : t.editor.menu.editBookmark,
+      label: t.editor.bookmarks.name,
+      initialText: page.bookmark ?? page.title ?? '',
+      canRemove: page.bookmark != null,
+    );
+    if (result == null || result.text == page.bookmark || !mounted) return;
+    history.recordChange(
+      HistoricBookmarkChange(
+        page: page,
+        change: Change(previous: page.bookmark, current: result.text),
+      ),
+    );
+    setState(() {
+      page.bookmark = result.text;
+      final pageIndex = coreInfo.pages.indexOf(page);
+      if (pageIndex >= 0 && page.isNotEmpty) createPage(pageIndex);
+    });
+    page.redrawStrokes();
+    autosaveAfterDelay();
   }
 
   Future<void> _showPageMenu(EditorPage page, Offset globalPosition) async {
@@ -974,7 +1203,27 @@ class EditorState extends State<Editor> {
                 ?.scrollToTopOfInfinitePage(page),
             enabled: page.scrollNotifier.value > 0,
           ),
+        item(
+          Icons.menu_book,
+          t.editor.dictionary.dictionary,
+          (_) => showDictionary(context),
+        ),
         if (!coreInfo.readOnly) ...[
+          item(
+            page.bookmark == null ? Icons.bookmark_add : Icons.bookmark,
+            page.bookmark == null
+                ? t.editor.menu.addBookmark
+                : t.editor.menu.editBookmark,
+            (_) => editBookmark(page),
+          ),
+          if (page.title != null)
+            item(
+              Icons.title,
+              page.title!.isEmpty
+                  ? t.editor.menu.addTitle
+                  : t.editor.menu.editTitle,
+              (_) => editPageTitle(page),
+            ),
           item(Icons.insert_page_break, t.editor.menu.insertPage, (pageIndex) {
             insertPageAfter(pageIndex);
             _scrollToPage(pageIndex + 1);
@@ -1567,6 +1816,7 @@ class EditorState extends State<Editor> {
   }
 
   Future exportAsPdf(BuildContext context) async {
+    _clearTextSelection();
     final pdf = await EditorExporter.generatePdf(coreInfo, context);
     final bytes = await pdf.save();
     if (!context.mounted) return;
@@ -1595,6 +1845,7 @@ class EditorState extends State<Editor> {
   /// like selection bounds or the text cursor. It computes a dynamic [pixelRatio]
   /// to ensure high quality while averting Out-Of-Memory exceptions on large canvases.
   Future exportAsPng(BuildContext context) async {
+    _clearTextSelection();
     final page = coreInfo.pages[currentPageIndex];
 
     const maxRasterizableSize = 3000.0;
@@ -1633,12 +1884,14 @@ class EditorState extends State<Editor> {
         stows.editorToolbarAlignment.value == .left ||
         stows.editorToolbarAlignment.value == .right;
 
-    final Widget canvas = CanvasGestureDetector(
+    Widget canvas = CanvasGestureDetector(
       key: _canvasGestureDetectorKey,
       filePath: coreInfo.filePath,
       isDrawGesture: isDrawGesture,
       onInteractionEnd: onInteractionEnd,
       onLongPress: onLongPress,
+      onLongPressUpdate: _extendTextSelection,
+      onTap: onTap,
       onDrawStart: onDrawStart,
       onDrawUpdate: onDrawUpdate,
       onDrawEnd: onDrawEnd,
@@ -1670,6 +1923,18 @@ class EditorState extends State<Editor> {
         );
       },
       transformationController: _transformationController,
+    );
+    canvas = Stack(
+      fit: .expand,
+      children: [
+        canvas,
+        if (_textSelection case final selection?)
+          Align(
+            // Don't cover the text that's being selected
+            alignment: _isTextSelectionNearBottom ? .topCenter : .bottomCenter,
+            child: _buildTextSelectionBar(selection),
+          ),
+      ],
     );
 
     final readonlyBanner = ReadOnlyBanner(
@@ -1960,6 +2225,14 @@ class EditorState extends State<Editor> {
                         );
                       }),
                     ),
+                  // There isn't enough space for this on a phone
+                  if (MediaQuery.sizeOf(context).width >= 600)
+                    PageNumberButton(
+                      scrollListenable: _transformationController,
+                      getLabel: () =>
+                          '${currentPageIndex + 1} / ${coreInfo.pages.length}',
+                      onPressed: _showPageManager,
+                    ),
                   // There isn't enough space for two pages on a phone
                   if (stows.editorTwoPageView.value ||
                       MediaQuery.sizeOf(context).width >= 600)
@@ -1983,16 +2256,7 @@ class EditorState extends State<Editor> {
                       cupertinoIcon: CupertinoIcons.rectangle_grid_2x2,
                     ),
                     tooltip: t.editor.pages,
-                    onPressed: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AdaptiveAlertDialog(
-                          title: Text(t.editor.pages),
-                          content: pageManager(context),
-                          actions: const [],
-                        ),
-                      );
-                    },
+                    onPressed: _showPageManager,
                   ),
                   IconButton(
                     icon: const AdaptiveIcon(
@@ -2156,6 +2420,15 @@ class EditorState extends State<Editor> {
     );
   }
 
+  void _showPageManager() => showDialog(
+    context: context,
+    builder: (context) => AdaptiveAlertDialog(
+      title: Text(t.editor.pages),
+      content: pageManager(context),
+      actions: const [],
+    ),
+  );
+
   Widget pageManager(BuildContext context) {
     return EditorPageManager(
       coreInfo: coreInfo,
@@ -2168,6 +2441,7 @@ class EditorState extends State<Editor> {
       duplicatePage: duplicatePage,
       clearPage: clearPage,
       deletePage: deletePage,
+      editBookmark: editBookmark,
       transformationController: _transformationController,
     );
   }
@@ -2183,7 +2457,7 @@ class EditorState extends State<Editor> {
   void insertPageAfter(int pageIndex, {bool isInfinite = false}) =>
       setState(() {
         if (coreInfo.readOnly) return;
-        final page = EditorPage(isInfinite: isInfinite);
+        final page = EditorPage(isInfinite: isInfinite, title: '');
         coreInfo.pages.insert(pageIndex + 1, page);
         _updatePageIndices();
         listenToQuillChanges(page.quill);
@@ -2311,15 +2585,26 @@ class EditorState extends State<Editor> {
     });
   }
 
-  /// The index of the page that is currently centered on screen.
+  /// The index of the page that is a quarter of the way down the screen.
+  ///
+  /// This isn't at the top of the screen, because that would be the previous
+  /// page after [CanvasGestureDetector.scrollToPage].
   int get currentPageIndex {
     if (!mounted) return _lastCurrentPageIndex;
 
     final screenWidth = MediaQuery.sizeOf(context).width;
 
+    final transform = _transformationController.value;
+    final viewport = _canvasGestureDetectorKey.currentState?.containerBounds;
+    final quarterOfScreen = viewport != null && viewport.hasBoundedHeight
+        ? viewport.maxHeight / 4
+        : 0.0;
+
     final twoPages = stows.editorTwoPageView.value;
     int pageIndex = getPageIndexFromScrollPosition(
-      scrollY: -scrollY,
+      scrollY:
+          (quarterOfScreen - transform.getTranslation().y) /
+          transform.approxScale,
       screenWidth: screenWidth,
       pages: coreInfo.pages,
       twoPages: twoPages,
